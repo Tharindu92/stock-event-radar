@@ -40,6 +40,17 @@ class MoveCalculatorTest {
     }
 
     @Test
+    fun keepsSignAndNewestFirst() {
+        val history = MoveCalculator.reactions(closes, listOf(d("2026-10-27"), d("2026-10-28")))
+        assertEquals(d("2026-10-28"), history[0].reportDate)
+        assertEquals(-10.0, history[0].changePct, 0.01) // drop
+        assertEquals(1.0, history[1].changePct, 0.01)   // rise
+        val stats = MoveCalculator.stats(closes, listOf(d("2026-10-27"), d("2026-10-28")))!!
+        assertEquals(1, stats.ups)
+        assertEquals(1, stats.downs)
+    }
+
+    @Test
     fun statsAverageAndMax() {
         val stats = MoveCalculator.stats(closes, listOf(d("2026-10-28"), d("2026-10-27")))!!
         assertEquals(2, stats.samples)

@@ -1,6 +1,8 @@
 package com.eventradar.ui
 
 import android.text.format.DateUtils
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -56,7 +58,8 @@ fun UpcomingScreen(state: UiState, modifier: Modifier = Modifier) {
         item {
             Text(
                 "Earnings reports in the next 2 weeks for your stocks. " +
-                    "This shows WHEN a big move is likely, not which direction.",
+                    "This shows WHEN a big move is likely, not which direction. " +
+                    "Purple = big typical move. Green/red = past moves up/down.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -91,13 +94,57 @@ fun UpcomingScreen(state: UiState, modifier: Modifier = Modifier) {
     }
 }
 
-/** Amber for typical moves ≥5%, red for ≥8%. */
+/**
+ * Size of the typical move, deliberately NOT red/green (those mean direction):
+ * light purple for ≥5%, strong purple for ≥8%.
+ */
 @Composable
 private fun moveColor(pct: Double?): Color = when {
     pct == null -> MaterialTheme.colorScheme.onSurfaceVariant
-    pct >= 8 -> Color(0xFFD32F2F)
-    pct >= 5 -> Color(0xFFF57C00)
+    pct >= 8 -> Color(0xFFB388FF)
+    pct >= 5 -> Color(0xFFD1C4E9)
     else -> MaterialTheme.colorScheme.onSurface
+}
+
+private val UP = Color(0xFF2E9E5B)
+private val DOWN = Color(0xFFE5484D)
+private val monthFormat = java.time.format.DateTimeFormatter.ofPattern("MMM yy", java.util.Locale.ENGLISH)
+
+/** "Sep 26 ▲ +15.8%" chips for each past report, newest first. */
+@Composable
+private fun PastMoves(stats: com.eventradar.data.MoveStats) {
+    if (stats.history.isEmpty()) return
+    Text(
+        "Past reactions: ${stats.ups} up · ${stats.downs} down",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 6.dp),
+    )
+    Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        stats.history.forEach { m ->
+            val up = m.changePct >= 0
+            val color = if (up) UP else DOWN
+            Column(
+                Modifier
+                    .weight(1f)
+                    .background(color.copy(alpha = 0.15f), RoundedCornerShape(8.dp))
+                    .padding(vertical = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    m.reportDate.format(monthFormat),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    (if (up) "▲ +" else "▼ ") + "%.1f%%".format(m.changePct),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = color,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -141,6 +188,7 @@ private fun EventCard(item: RadarItem) {
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                PastMoves(s)
             } else {
                 Text("No move history available", style = MaterialTheme.typography.bodySmall)
             }

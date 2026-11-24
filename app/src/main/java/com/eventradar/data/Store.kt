@@ -76,15 +76,29 @@ class Store(context: Context) {
         return runCatching {
             val o = JSONObject(raw)
             if (today.toEpochDay() - o.getLong("day") > 30) return null
-            MoveStats(o.getDouble("avg"), o.getDouble("max"), o.getInt("n"))
+            if (!o.has("h")) return null // cached before per-report history existed
+            statsFromJson(o)
         }.getOrNull()
     }
 
     fun saveStats(symbol: String, stats: MoveStats, today: LocalDate) {
-        val o = JSONObject()
-            .put("avg", stats.avgMovePct).put("max", stats.maxMovePct)
-            .put("n", stats.samples).put("day", today.toEpochDay())
+        val o = statsToJson(stats, JSONObject()).put("day", today.toEpochDay())
         prefs.edit().putString("stats_$symbol", o.toString()).apply()
+    }
+
+    private fun statsToJson(s: MoveStats, o: JSONObject): JSONObject {
+        val h = JSONArray()
+        s.history.forEach { h.put(JSONObject().put("d", it.reportDate.toString()).put("c", it.changePct)) }
+        return o.put("avg", s.avgMovePct).put("max", s.maxMovePct).put("n", s.samples).put("h", h)
+    }
+
+    private fun statsFromJson(o: JSONObject): MoveStats {
+        val h = o.optJSONArray("h") ?: JSONArray()
+        val history = (0 until h.length()).map {
+            val m = h.getJSONObject(it)
+            PastMove(LocalDate.parse(m.getString("d")), m.getDouble("c"))
+        }
+        return MoveStats(o.getDouble("avg"), o.getDouble("max"), o.getInt("n"), history)
     }
 
     // --- Last radar result (shown instantly on app start) ---
@@ -109,7 +123,7 @@ class Store(context: Context) {
                 .put("sym", e.symbol).put("name", e.name).put("date", e.date.toString())
                 .put("timing", e.timing.name).put("eps", e.epsForecast ?: "").put("cap", e.marketCap ?: "")
                 .put("days", item.daysUntil).put("owned", item.inPortfolio)
-            item.stats?.let { o.put("avg", it.avgMovePct).put("max", it.maxMovePct).put("n", it.samples) }
+            item.stats?.let { statsToJson(it, o) }
             arr.put(o)
         }
         return arr.toString()
@@ -128,7 +142,7 @@ class Store(context: Context) {
                     epsForecast = o.optString("eps").ifBlank { null },
                     marketCap = o.optString("cap").ifBlank { null },
                 ),
-                stats = if (o.has("avg")) MoveStats(o.getDouble("avg"), o.getDouble("max"), o.getInt("n")) else null,
+                stats = if (o.has("avg")) statsFromJson(o) else null,
                 daysUntil = o.getInt("days"),
                 inPortfolio = o.getBoolean("owned"),
             )

@@ -31,12 +31,19 @@ data class EarningsEvent(
         get() = if (timing == Timing.AFTER_CLOSE) nextWeekday(date) else date
 }
 
-/** How strongly the stock reacted to its recent earnings reports (absolute % moves). */
+/** The price reaction to one past earnings report (signed %, e.g. -12.4). */
+data class PastMove(val reportDate: LocalDate, val changePct: Double)
+
+/** How strongly the stock reacted to its recent earnings reports (avg/max are absolute %). */
 data class MoveStats(
     val avgMovePct: Double,
     val maxMovePct: Double,
     val samples: Int,
-)
+    val history: List<PastMove> = emptyList(), // newest first
+) {
+    val ups get() = history.count { it.changePct > 0 }
+    val downs get() = history.count { it.changePct < 0 }
+}
 
 data class RadarItem(
     val event: EarningsEvent,
