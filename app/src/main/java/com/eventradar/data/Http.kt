@@ -25,7 +25,26 @@ object Http {
     fun postJson(url: String, json: String): String =
         execute(Request.Builder().url(url).post(json.toRequestBody("application/json".toMediaType())), emptyMap())
 
+    /**
+     * Phones lose DNS / connectivity for a few seconds now and then (and Android briefly caches
+     * the failed lookup), so network errors are retried twice with a growing pause.
+     * HTTP errors (4xx/5xx) are not retried.
+     */
     private fun execute(builder: Request.Builder, headers: Map<String, String>): String {
+        var attempt = 0
+        while (true) {
+            try {
+                return executeOnce(builder, headers)
+            } catch (e: IOException) {
+                if (e is HttpException || attempt >= RETRY_PAUSES_MS.size) throw e
+                Thread.sleep(RETRY_PAUSES_MS[attempt++])
+            }
+        }
+    }
+
+    private val RETRY_PAUSES_MS = longArrayOf(2_000, 5_000)
+
+    private fun executeOnce(builder: Request.Builder, headers: Map<String, String>): String {
         val request = builder
             .header("User-Agent", USER_AGENT)
             .header("Accept", "application/json")
