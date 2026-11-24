@@ -11,6 +11,14 @@ that stock **typically moves** on earnings day. It tells you *when* a big move i
   auth with key:secret). Only `*_US_EQ` tickers are tracked in v1.
 - **Alerts:** WorkManager job every day around 07:30 → one notification for events 2 days and 1 day away.
 
+## AI predictions (experiment)
+- For reports 0–2 days away (and only before the numbers are published), the app pulls recent Google News
+  headlines and asks Claude Haiku 5.5 (`claude-haiku-5-5`, official `anthropic-java` SDK, JSON-schema output)
+  for UP/DOWN + confidence + reasoning. The app's own scored track record is included in the prompt so it can
+  recalibrate.
+- After the reaction day closes, the guess is scored against the real close-to-close move (Nasdaq prices).
+- Needs an Anthropic API key (Settings → AI predictions), stored encrypted. ~1–2 cents/month.
+
 ## Build & install
 ```
 ./gradlew testDebugUnitTest assembleDebug

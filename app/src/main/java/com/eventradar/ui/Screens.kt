@@ -44,6 +44,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.eventradar.data.Prediction
 import com.eventradar.data.RadarItem
 import com.eventradar.data.T212Settings
 
@@ -52,7 +53,9 @@ import com.eventradar.data.T212Settings
 @Composable
 fun UpcomingScreen(state: UiState, modifier: Modifier = Modifier) {
     var selected by remember { mutableStateOf<RadarItem?>(null) }
-    selected?.let { HistorySheet(it, onDismiss = { selected = null }) }
+    var showScorecard by remember { mutableStateOf(false) }
+    selected?.let { HistorySheet(it, state.predictionFor(it), onDismiss = { selected = null }) }
+    if (showScorecard) ScorecardSheet(state.predictions, onDismiss = { showScorecard = false })
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
@@ -73,6 +76,9 @@ fun UpcomingScreen(state: UiState, modifier: Modifier = Modifier) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            if (state.predictions.isNotEmpty()) {
+                ScorecardLine(state.predictions, onClick = { showScorecard = true })
+            }
         }
         if (state.items.isEmpty() && !state.loading) {
             item {
@@ -85,7 +91,7 @@ fun UpcomingScreen(state: UiState, modifier: Modifier = Modifier) {
             }
         }
         items(state.items, key = { it.event.symbol + it.event.date }) { item ->
-            EventCard(item, onClick = { selected = item })
+            EventCard(item, state.predictionFor(item), onClick = { selected = item })
         }
         if (state.warnings.isNotEmpty()) {
             item {
@@ -118,9 +124,12 @@ private val monthFormat = java.time.format.DateTimeFormatter.ofPattern("MMM yyyy
 /** Bottom sheet with one stock's past earnings reactions as a table. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun HistorySheet(item: RadarItem, onDismiss: () -> Unit) {
+private fun HistorySheet(item: RadarItem, prediction: Prediction?, onDismiss: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 32.dp)) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 32.dp)
+                .verticalScroll(rememberScrollState())
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(item.event.symbol, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.width(8.dp))
@@ -136,9 +145,24 @@ private fun HistorySheet(item: RadarItem, onDismiss: () -> Unit) {
             val s = item.stats
             if (s == null || s.history.isEmpty()) {
                 Text("No history available for this stock.")
-                return@Column
+            } else {
+                PastMovesTable(s)
             }
+            Text(
+                "Next report: ${dayText(item.event.date)}, ${item.event.timing.label}. " +
+                    "Market reacts on ${dayText(item.event.reactionDay)}.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 16.dp),
+            )
+            prediction?.let { AiGuessSection(it) }
+        }
+    }
+}
 
+@Composable
+private fun PastMovesTable(s: com.eventradar.data.MoveStats) {
+    Column {
             // header
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                 TableHeader("Report", Modifier.weight(1f))
@@ -173,14 +197,6 @@ private fun HistorySheet(item: RadarItem, onDismiss: () -> Unit) {
                 SummaryCell("Biggest", "±%.1f%%".format(s.maxMovePct), Modifier.weight(1f))
                 SummaryCell("Up / Down", "${s.ups} / ${s.downs}", Modifier.weight(1f))
             }
-            Text(
-                "Next report: ${dayText(item.event.date)}, ${item.event.timing.label}. " +
-                    "Market reacts on ${dayText(item.event.reactionDay)}.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 16.dp),
-            )
-        }
     }
 }
 
@@ -201,7 +217,7 @@ private fun SummaryCell(label: String, value: String, modifier: Modifier) {
 }
 
 @Composable
-private fun EventCard(item: RadarItem, onClick: () -> Unit) {
+private fun EventCard(item: RadarItem, prediction: Prediction?, onClick: () -> Unit) {
     val e = item.event
     val urgent = item.daysUntil <= 2
     Card(
@@ -260,6 +276,7 @@ private fun EventCard(item: RadarItem, onClick: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            prediction?.let { AiGuessLine(it) }
         }
     }
 }
@@ -347,6 +364,7 @@ fun SettingsScreen(
     onTest: () -> Unit,
     onDisconnect: () -> Unit,
     onTestNotification: () -> Unit,
+    onSaveClaudeKey: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var key by remember(state.t212) { mutableStateOf(state.t212.apiKey) }
@@ -385,6 +403,32 @@ fun SettingsScreen(
         }
         if (state.t212.configured) {
             OutlinedButton(onClick = onDisconnect) { Text("Disconnect Trading 212") }
+        }
+
+        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+        Text("AI predictions (experiment)", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "For reports in the next 2 days, the app reads recent Google News headlines and asks Claude Haiku " +
+                "for an up/down guess, then scores it against the real move. Needs an Anthropic API key " +
+                "(console.anthropic.com, prepaid credit). Costs roughly 1–2 cents per month. " +
+                "Status: " + if (state.claudeConfigured) "ON" else "OFF",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        var claudeKey by remember { mutableStateOf("") }
+        OutlinedTextField(
+            value = claudeKey, onValueChange = { claudeKey = it },
+            label = { Text(if (state.claudeConfigured) "Anthropic API key (saved)" else "Anthropic API key") },
+            singleLine = true, visualTransformation = PasswordVisualTransformation(),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { onSaveClaudeKey(claudeKey); claudeKey = "" }, enabled = claudeKey.isNotBlank()) {
+                Text("Save key")
+            }
+            if (state.claudeConfigured) {
+                OutlinedButton(onClick = { onSaveClaudeKey("") }) { Text("Turn off") }
+            }
         }
 
         HorizontalDivider(Modifier.padding(vertical = 8.dp))

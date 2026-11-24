@@ -52,6 +52,28 @@ data class RadarItem(
     val inPortfolio: Boolean,
 )
 
+/**
+ * An AI guess made BEFORE an earnings report, later scored against the real move.
+ * [actualPct] is the reaction-day close-to-close change once known.
+ */
+data class Prediction(
+    val symbol: String,
+    val name: String,
+    val reportDate: LocalDate,
+    val timing: Timing,
+    val reactionDay: LocalDate,
+    val up: Boolean,
+    val confidence: Int,          // 50..95
+    val reasoning: String,
+    val headlines: List<String>,  // the headlines the guess was based on
+    val createdAtMillis: Long,
+    val actualPct: Double? = null,
+) {
+    val key get() = "$symbol|$reportDate"
+    val resolved get() = actualPct != null
+    val correct: Boolean? get() = actualPct?.let { (it >= 0) == up }
+}
+
 data class RefreshResult(
     val items: List<RadarItem>,
     val warnings: List<String>,

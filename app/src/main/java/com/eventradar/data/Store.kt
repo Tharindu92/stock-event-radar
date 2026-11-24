@@ -40,6 +40,48 @@ class Store(context: Context) {
                 .apply()
         }
 
+    // --- Claude API key (encrypted) ---
+    var claudeKey: String
+        get() = secure.getString("claude_key", "") ?: ""
+        set(value) = secure.edit().putString("claude_key", value.trim()).apply()
+
+    // --- AI predictions (kept forever; they are the track record) ---
+    var predictions: List<Prediction>
+        get() = runCatching {
+            val arr = JSONArray(prefs.getString("predictions", "[]"))
+            (0 until arr.length()).map { i ->
+                val o = arr.getJSONObject(i)
+                val h = o.getJSONArray("headlines")
+                Prediction(
+                    symbol = o.getString("symbol"),
+                    name = o.getString("name"),
+                    reportDate = LocalDate.parse(o.getString("reportDate")),
+                    timing = Timing.valueOf(o.getString("timing")),
+                    reactionDay = LocalDate.parse(o.getString("reactionDay")),
+                    up = o.getBoolean("up"),
+                    confidence = o.getInt("confidence"),
+                    reasoning = o.getString("reasoning"),
+                    headlines = (0 until h.length()).map { h.getString(it) },
+                    createdAtMillis = o.getLong("createdAt"),
+                    actualPct = if (o.has("actualPct")) o.getDouble("actualPct") else null,
+                )
+            }
+        }.getOrDefault(emptyList())
+        set(value) {
+            val arr = JSONArray()
+            value.forEach { p ->
+                val o = JSONObject()
+                    .put("symbol", p.symbol).put("name", p.name)
+                    .put("reportDate", p.reportDate.toString()).put("timing", p.timing.name)
+                    .put("reactionDay", p.reactionDay.toString()).put("up", p.up)
+                    .put("confidence", p.confidence).put("reasoning", p.reasoning)
+                    .put("headlines", JSONArray(p.headlines)).put("createdAt", p.createdAtMillis)
+                p.actualPct?.let { o.put("actualPct", it) }
+                arr.put(o)
+            }
+            prefs.edit().putString("predictions", arr.toString()).apply()
+        }
+
     // --- Watchlist and portfolio symbols ---
     var watchlist: Set<String>
         get() = prefs.getStringSet("watchlist", emptySet())!!.toSortedSet()

@@ -1,0 +1,152 @@
+package com.eventradar.data
+
+import com.anthropic.client.AnthropicClient
+import com.anthropic.client.okhttp.AnthropicOkHttpClient
+import com.anthropic.core.JsonValue
+import com.anthropic.models.messages.JsonOutputFormat
+import com.anthropic.models.messages.MessageCreateParams
+import com.anthropic.models.messages.OutputConfig
+import org.json.JSONObject
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlin.math.abs
+
+data class AiGuess(val up: Boolean, val confidence: Int, val reasoning: String, val keyHeadlines: List<String>)
+
+/**
+ * Asks Claude for an experimental up/down guess on an earnings reaction, based on recent
+ * headlines, the stock's past earnings reactions and this app's own track record.
+ */
+class ClaudePredictor(apiKey: String) {
+
+    private val client: AnthropicClient = AnthropicOkHttpClient.builder().apiKey(apiKey).build()
+
+    fun predict(
+        event: EarningsEvent,
+        stats: MoveStats?,
+        headlines: List<Headline>,
+        trackRecord: List<Prediction>,
+    ): AiGuess {
+        val params = MessageCreateParams.builder()
+            .model(MODEL)
+            .maxTokens(8000L)
+            .system(SYSTEM_PROMPT)
+            .outputConfig(OutputConfig.builder().format(JsonOutputFormat.builder().schema(schema()).build()).build())
+            .addUserMessage(userPrompt(event, stats, headlines, trackRecord))
+            .build()
+
+        val response = client.messages().create(params)
+        if (response.stopReason().map { it.toString() }.orElse("") == "refusal") {
+            throw IllegalStateException("Claude declined to answer")
+        }
+        val text = response.content().asSequence()
+            .mapNotNull { block -> block.text().orElse(null)?.text() }
+            .joinToString("")
+        val json = JSONObject(text)
+        val keys = json.optJSONArray("key_headlines")
+        return AiGuess(
+            up = json.getString("direction") == "UP",
+            confidence = json.getInt("confidence").coerceIn(50, 95),
+            reasoning = json.getString("reasoning"),
+            keyHeadlines = (0 until (keys?.length() ?: 0)).map { keys!!.getString(it) },
+        )
+    }
+
+    private fun schema(): JsonOutputFormat.Schema = JsonOutputFormat.Schema.builder()
+        .putAdditionalProperty("type", JsonValue.from("object"))
+        .putAdditionalProperty(
+            "properties",
+            JsonValue.from(
+                mapOf(
+                    "direction" to mapOf("type" to "string", "enum" to listOf("UP", "DOWN")),
+                    "confidence" to mapOf(
+                        "type" to "integer",
+                        "description" to "Probability in percent (50-95) that the direction is right",
+                    ),
+                    "reasoning" to mapOf("type" to "string", "description" to "2-4 short sentences"),
+                    "key_headlines" to mapOf(
+                        "type" to "array",
+                        "items" to mapOf("type" to "string"),
+                        "description" to "Up to 3 headlines that influenced the guess most, copied verbatim",
+                    ),
+                )
+            )
+        )
+        .putAdditionalProperty("required", JsonValue.from(listOf("direction", "confidence", "reasoning", "key_headlines")))
+        .putAdditionalProperty("additionalProperties", JsonValue.from(false))
+        .build()
+
+    private fun userPrompt(
+        e: EarningsEvent,
+        stats: MoveStats?,
+        headlines: List<Headline>,
+        record: List<Prediction>,
+    ): String = buildString {
+        appendLine("Stock: ${e.symbol} (${e.name})")
+        appendLine("Earnings report: ${e.date.format(DAY)}, ${e.timing.label}. The market reacts on ${e.reactionDay.format(DAY)}.")
+        e.epsForecast?.let { appendLine("Analyst consensus EPS: $it") }
+        e.marketCap?.let { appendLine("Market cap: $it") }
+        appendLine()
+
+        appendLine("Past earnings-day price reactions (newest first):")
+        if (stats == null || stats.history.isEmpty()) appendLine("- unknown")
+        stats?.history?.forEach { appendLine("- ${it.reportDate.format(MONTH)}: %+.1f%%".format(it.changePct)) }
+        appendLine()
+
+        appendLine("Headlines from the last 7 days (newest first):")
+        if (headlines.isEmpty()) appendLine("- none found")
+        headlines.forEach { h ->
+            val date = h.published?.format(DAY_SHORT)?.let { "[$it] " } ?: ""
+            appendLine("- $date${h.title}")
+        }
+        appendLine()
+
+        val resolved = record.filter { it.resolved }.sortedByDescending { it.reportDate }
+        if (resolved.isEmpty()) {
+            appendLine("Your track record in this app: no scored guesses yet.")
+        } else {
+            val correct = resolved.count { it.correct == true }
+            appendLine("Your track record in this app: $correct of ${resolved.size} correct. Recent guesses:")
+            resolved.take(20).forEach { p ->
+                val mark = if (p.correct == true) "correct" else "wrong"
+                appendLine(
+                    "- ${p.symbol} ${p.reportDate.format(MONTH)}: guessed ${if (p.up) "UP" else "DOWN"} " +
+                        "(${p.confidence}%) -> actual %+.1f%% ($mark)".format(p.actualPct)
+                )
+            }
+            val avgConf = resolved.map { it.confidence }.average()
+            val hit = 100.0 * correct / resolved.size
+            if (resolved.size >= 5 && abs(avgConf - hit) > 10) {
+                appendLine(
+                    "Calibration: your average confidence was %.0f%% but your hit rate was %.0f%%. Adjust accordingly."
+                        .format(avgConf, hit)
+                )
+            }
+        }
+    }
+
+    companion object {
+        const val MODEL = "claude-haiku-5-5"
+
+        private val DAY = DateTimeFormatter.ofPattern("EEE d MMM yyyy", Locale.ENGLISH)
+        private val DAY_SHORT = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
+        private val MONTH = DateTimeFormatter.ofPattern("MMM yyyy", Locale.ENGLISH)
+
+        private val SYSTEM_PROMPT = """
+            You make experimental forecasts for a personal learning app that tests whether news and rumours
+            predict how a stock reacts to its earnings report. The user knows these guesses are not advice
+            and are scored honestly against what actually happens.
+
+            Given recent headlines, past earnings reactions and your own track record, guess whether the
+            stock's close on the reaction day will be UP or DOWN versus the previous close.
+
+            Guidelines:
+            - The honest base rate is close to 50%. Most news is already priced in before the report.
+            - A strong run-up into earnings raises the bar; good results can still produce a drop.
+            - Distinguish confirmed facts from rumours ("reportedly", "sources say") and opinion pieces.
+            - Keep confidence between 50 and 70 unless the evidence is unusually one-sided.
+            - Learn from your track record: if you were often wrong or overconfident, lower your confidence.
+            - Base the guess only on the information given; do not invent news.
+        """.trimIndent()
+    }
+}

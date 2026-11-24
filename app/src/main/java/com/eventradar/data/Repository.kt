@@ -6,13 +6,18 @@ import kotlinx.coroutines.withContext
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
 
 class Repository(context: Context) {
     val store = Store(context.applicationContext)
 
     /** Dates are US market dates, because the calendar is for US listings. */
-    private fun marketToday(): LocalDate = LocalDate.now(ZoneId.of("America/New_York"))
+    private fun marketToday(): LocalDate = LocalDate.now(NEW_YORK)
+
+    private companion object {
+        val NEW_YORK: ZoneId = ZoneId.of("America/New_York")
+    }
 
     /** Pulls Trading 212 holdings (if a key is set) and returns the US symbols. */
     suspend fun syncPortfolio(): List<Holding> = withContext(Dispatchers.IO) {
@@ -98,12 +103,81 @@ class Repository(context: Context) {
                 )
             }
 
+        scorePredictions(warnings)
+        makePredictions(items, warnings)
+
         store.lastItems = items
         store.lastRefreshMillis = System.currentTimeMillis()
         warnings.forEach { android.util.Log.w("EventRadar", it) }
         android.util.Log.i("EventRadar", "refresh: ${items.size} events, ${items.count { it.stats != null }} with history")
         RefreshResult(items, warnings)
     }
+
+    // ------------------------------------------------------------------ AI predictions
+
+    /**
+     * Asks Claude for a guess on each report in the next 2 days that has none yet.
+     * Only before the report is published: a guess made after the numbers are out would be cheating.
+     */
+    private fun makePredictions(items: List<RadarItem>, warnings: MutableList<String>) {
+        val key = store.claudeKey
+        if (key.isBlank()) return
+        val existing = store.predictions
+        val done = existing.map { it.key }.toSet()
+        val now = ZonedDateTime.now(NEW_YORK)
+        val due = items.filter { item ->
+            item.daysUntil in 0..2 &&
+                "${item.event.symbol}|${item.event.date}" !in done &&
+                now.isBefore(publishTime(item.event))
+        }
+        if (due.isEmpty()) return
+
+        val predictor = ClaudePredictor(key)
+        val added = mutableListOf<Prediction>()
+        for (item in due) {
+            val e = item.event
+            try {
+                val headlines = NewsApi.headlines(e.name, e.symbol)
+                val guess = predictor.predict(e, item.stats, headlines, existing + added)
+                added += Prediction(
+                    symbol = e.symbol, name = e.name, reportDate = e.date, timing = e.timing,
+                    reactionDay = e.reactionDay, up = guess.up, confidence = guess.confidence,
+                    reasoning = guess.reasoning,
+                    headlines = guess.keyHeadlines.ifEmpty { headlines.take(3).map { it.title } },
+                    createdAtMillis = System.currentTimeMillis(),
+                )
+            } catch (ex: Exception) {
+                warnings += "AI guess for ${e.symbol} failed: ${ex.message}"
+            }
+        }
+        if (added.isNotEmpty()) store.predictions = existing + added
+    }
+
+    /** Fills in the real reaction-day move for guesses whose reaction day has closed. */
+    private fun scorePredictions(warnings: MutableList<String>) {
+        val all = store.predictions
+        val now = ZonedDateTime.now(NEW_YORK)
+        var changed = false
+        val updated = all.map { p ->
+            val closed = now.isAfter(p.reactionDay.atTime(16, 30).atZone(NEW_YORK))
+            if (p.resolved || !closed) return@map p
+            try {
+                val closes = NasdaqApi.dailyCloses(p.symbol, years = 1)
+                MoveCalculator.changeOn(closes, p.reactionDay)
+                    ?.let { changed = true; p.copy(actualPct = it) } ?: p
+            } catch (ex: Exception) {
+                warnings += "Could not score ${p.symbol}: ${ex.message}"
+                p
+            }
+        }
+        if (changed) store.predictions = updated
+    }
+
+    /** When the numbers become public (US time). */
+    private fun publishTime(e: EarningsEvent): ZonedDateTime = when (e.timing) {
+        Timing.AFTER_CLOSE -> e.date.atTime(16, 0)
+        else -> e.date.atTime(9, 0) // before open, or unknown: assume before the open
+    }.atZone(NEW_YORK)
 
     private fun statsFor(symbol: String, today: LocalDate, warnings: MutableList<String>): MoveStats? {
         store.cachedStats(symbol, today)?.let { return it }

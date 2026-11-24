@@ -35,5 +35,13 @@ object MoveCalculator {
         return MoveStats(avgMovePct = sizes.average(), maxMovePct = sizes.max(), samples = sizes.size, history = history)
     }
 
+    /** Close-to-close % change on [day] (vs. the previous trading day), or null if not in the data yet. */
+    fun changeOn(closes: List<DailyClose>, day: LocalDate): Double? {
+        val sorted = closes.sortedBy { it.date }
+        val i = sorted.indexOfFirst { it.date == day }
+        if (i <= 0) return null
+        return change(sorted[i - 1].close, sorted[i].close)
+    }
+
     private fun change(from: Double, to: Double) = (to / from - 1.0) * 100.0
 }

@@ -1,0 +1,169 @@
+package com.eventradar.ui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.eventradar.data.Prediction
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+private val UP_COLOR = Color(0xFF2E9E5B)
+private val DOWN_COLOR = Color(0xFFE5484D)
+private val SHORT = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
+
+private fun dirText(up: Boolean) = if (up) "▲ Up" else "▼ Down"
+
+/** One line on an event card, e.g. "🤖 AI guess: ▲ Up · 60%". */
+@Composable
+fun AiGuessLine(p: Prediction) {
+    Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("🤖 AI guess: ", style = MaterialTheme.typography.bodyMedium)
+        Text(
+            "${dirText(p.up)} · ${p.confidence}%",
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = if (p.up) UP_COLOR else DOWN_COLOR,
+        )
+        p.correct?.let { ok ->
+            Text(
+                if (ok) "  ✓ right" else "  ✗ wrong",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** Detail block inside the stock's history sheet. */
+@Composable
+fun AiGuessSection(p: Prediction) {
+    Column(Modifier.fillMaxWidth().padding(top = 20.dp)) {
+        Text("🤖 AI guess (experiment)", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "${dirText(p.up)} · ${p.confidence}% confidence",
+            style = MaterialTheme.typography.titleSmall,
+            color = if (p.up) UP_COLOR else DOWN_COLOR,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+        Text(p.reasoning, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
+        if (p.headlines.isNotEmpty()) {
+            Text(
+                "Based mostly on:",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+            p.headlines.forEach {
+                Text("• $it", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 2.dp))
+            }
+        }
+        val result = p.actualPct?.let {
+            "Result: actual %+.1f%% on %s → %s".format(it, p.reactionDay.format(SHORT), if (p.correct == true) "✓ right" else "✗ wrong")
+        } ?: "Result: scored after the market closes on ${p.reactionDay.format(SHORT)}"
+        Text(
+            result,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 8.dp),
+        )
+        Text(
+            "An experimental guess from Claude Haiku based on headlines. Not advice.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+    }
+}
+
+/** "AI track record: 3 of 5 right (60%) · coin flip = 50%" */
+@Composable
+fun ScorecardLine(predictions: List<Prediction>, onClick: () -> Unit) {
+    val scored = predictions.filter { it.resolved }
+    val pending = predictions.size - scored.size
+    val text = if (scored.isEmpty()) {
+        "🤖 AI track record: $pending guess(es) waiting for results ›"
+    } else {
+        val right = scored.count { it.correct == true }
+        "🤖 AI track record: $right of ${scored.size} right (%.0f%%) · coin flip = 50%% ›"
+            .format(100.0 * right / scored.size)
+    }
+    Text(
+        text,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(top = 6.dp).clickable(onClick = onClick),
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ScorecardSheet(predictions: List<Prediction>, onDismiss: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 32.dp)
+                .verticalScroll(rememberScrollState())
+        ) {
+            Text("AI track record", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            val scored = predictions.filter { it.resolved }
+            val right = scored.count { it.correct == true }
+            Text(
+                if (scored.isEmpty()) "No results yet. Each guess is scored after the market reacts."
+                else "%d of %d right (%.0f%%). A coin flip gets 50%%; you need dozens of results before this means much."
+                    .format(right, scored.size, 100.0 * right / scored.size),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
+            )
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                Header("Stock", Modifier.weight(1f))
+                Header("Report", Modifier.weight(1.3f))
+                Header("Guess", Modifier.weight(1.2f), TextAlign.End)
+                Header("Actual", Modifier.weight(1f), TextAlign.End)
+                Header("", Modifier.weight(0.4f), TextAlign.End)
+            }
+            HorizontalDivider()
+            predictions.sortedByDescending { it.reportDate }.forEach { p ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(p.symbol, Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                    Text(p.reportDate.format(SHORT), Modifier.weight(1.3f), style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        "${if (p.up) "▲" else "▼"} ${p.confidence}%", Modifier.weight(1.2f),
+                        color = if (p.up) UP_COLOR else DOWN_COLOR, textAlign = TextAlign.End,
+                    )
+                    Text(
+                        p.actualPct?.let { "%+.1f%%".format(it) } ?: "…", Modifier.weight(1f),
+                        color = p.actualPct?.let { if (it >= 0) UP_COLOR else DOWN_COLOR }
+                            ?: MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.End,
+                    )
+                    Text(
+                        when (p.correct) { true -> "✓"; false -> "✗"; null -> "" },
+                        Modifier.weight(0.4f), textAlign = TextAlign.End,
+                    )
+                }
+                HorizontalDivider()
+            }
+        }
+    }
+}
+
+@Composable
+private fun Header(text: String, modifier: Modifier, align: TextAlign = TextAlign.Start) {
+    Text(text, modifier, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, textAlign = align)
+}

@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.eventradar.data.Holding
+import com.eventradar.data.Prediction
 import com.eventradar.data.RadarItem
 import com.eventradar.data.Repository
 import com.eventradar.data.T212Settings
@@ -22,7 +23,12 @@ data class UiState(
     val holdings: List<Holding> = emptyList(),
     val t212: T212Settings = T212Settings("", "", false),
     val message: String? = null,
-)
+    val predictions: List<Prediction> = emptyList(),
+    val claudeConfigured: Boolean = false,
+) {
+    fun predictionFor(item: RadarItem): Prediction? =
+        predictions.firstOrNull { it.symbol == item.event.symbol && it.reportDate == item.event.date }
+}
 
 class RadarViewModel(app: Application) : AndroidViewModel(app) {
     private val repo = Repository(app)
@@ -35,6 +41,8 @@ class RadarViewModel(app: Application) : AndroidViewModel(app) {
             watchlist = store.watchlist,
             holdings = store.portfolioHoldings,
             t212 = store.t212,
+            predictions = store.predictions,
+            claudeConfigured = store.claudeKey.isNotBlank(),
         )
     )
     val state: StateFlow<UiState> = _state
@@ -62,6 +70,7 @@ class RadarViewModel(app: Application) : AndroidViewModel(app) {
                         warnings = result.warnings,
                         lastRefreshMillis = store.lastRefreshMillis,
                         holdings = store.portfolioHoldings,
+                        predictions = store.predictions,
                     )
                 }
             } catch (e: Exception) {
@@ -111,6 +120,17 @@ class RadarViewModel(app: Application) : AndroidViewModel(app) {
         store.t212 = T212Settings("", "", false)
         store.portfolioHoldings = emptyList()
         _state.update { it.copy(t212 = store.t212, holdings = emptyList(), message = "Trading 212 disconnected") }
+    }
+
+    fun saveClaudeKey(key: String) {
+        store.claudeKey = key
+        _state.update {
+            it.copy(
+                claudeConfigured = store.claudeKey.isNotBlank(),
+                message = if (key.isBlank()) "AI predictions off" else "Saved. Guesses are made for reports in the next 2 days.",
+            )
+        }
+        if (key.isNotBlank()) refresh()
     }
 
     fun consumeMessage() = _state.update { it.copy(message = null) }
