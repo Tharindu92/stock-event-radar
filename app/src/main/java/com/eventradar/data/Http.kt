@@ -1,7 +1,9 @@
 package com.eventradar.data
 
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
@@ -17,9 +19,14 @@ object Http {
         .readTimeout(30, TimeUnit.SECONDS)
         .build()
 
-    fun get(url: String, headers: Map<String, String> = emptyMap()): String {
-        val request = Request.Builder()
-            .url(url)
+    fun get(url: String, headers: Map<String, String> = emptyMap()): String =
+        execute(Request.Builder().url(url), headers)
+
+    fun postJson(url: String, json: String): String =
+        execute(Request.Builder().url(url).post(json.toRequestBody("application/json".toMediaType())), emptyMap())
+
+    private fun execute(builder: Request.Builder, headers: Map<String, String>): String {
+        val request = builder
             .header("User-Agent", USER_AGENT)
             .header("Accept", "application/json")
             .apply { headers.forEach { (k, v) -> header(k, v) } }

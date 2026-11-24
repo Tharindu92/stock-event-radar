@@ -57,4 +57,14 @@ class MoveCalculatorTest {
         assertEquals("AAPL", Trading212Api.usSymbolFromT212("AAPL_US_EQ"))
         assertNull(Trading212Api.usSymbolFromT212("VODl_EQ"))
     }
+
+    @Test
+    fun holdingClassification() {
+        val fund = Holding("SXR8d_EQ", null, "iShares Core S&P 500 (Acc)", "IE00B5BMR087")
+        val usOnXetra = Holding("NTHd_EQ", null, "Northrop Grumman", "US6668071029")
+        val french = Holding("HOp_EQ", null, "Thales", "FR0000121329")
+        org.junit.Assert.assertTrue(fund.isFund)
+        org.junit.Assert.assertTrue(usOnXetra.isUsCompany && !usOnXetra.isFund)
+        org.junit.Assert.assertTrue(!french.isUsCompany && !french.isFund)
+    }
 }

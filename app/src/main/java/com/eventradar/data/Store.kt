@@ -50,14 +50,25 @@ class Store(context: Context) {
             val arr = JSONArray(prefs.getString("holdings", "[]"))
             (0 until arr.length()).map {
                 val o = arr.getJSONObject(it)
-                Holding(o.getString("t"), o.optString("s").ifBlank { null }, o.optString("n"))
+                Holding(o.getString("t"), o.optString("s").ifBlank { null }, o.optString("n"), o.optString("i"))
             }
         }.getOrDefault(emptyList())
         set(value) {
             val arr = JSONArray()
-            value.forEach { arr.put(JSONObject().put("t", it.t212Ticker).put("s", it.symbol ?: "").put("n", it.name)) }
+            value.forEach {
+                arr.put(JSONObject().put("t", it.t212Ticker).put("s", it.symbol ?: "").put("n", it.name).put("i", it.isin))
+            }
             prefs.edit().putString("holdings", arr.toString()).apply()
         }
+
+    // --- ISIN -> US ticker cache ("" = looked up, no US listing) ---
+    fun cachedUsTicker(isin: String): String? = prefs.getString("figi_$isin", null)
+
+    fun saveUsTickers(map: Map<String, String?>) {
+        val e = prefs.edit()
+        map.forEach { (isin, ticker) -> e.putString("figi_$isin", ticker ?: "") }
+        e.apply()
+    }
 
     // --- Cached move statistics (recomputed at most every 30 days per symbol) ---
     fun cachedStats(symbol: String, today: LocalDate): MoveStats? {

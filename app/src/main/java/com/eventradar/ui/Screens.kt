@@ -203,8 +203,14 @@ fun WatchlistScreen(
         items(state.holdings, key = { "h_${it.t212Ticker}" }) { h ->
             Row(Modifier.padding(vertical = 8.dp)) {
                 Text(h.symbol ?: h.t212Ticker, Modifier.width(90.dp), fontWeight = FontWeight.SemiBold)
+                val note = when {
+                    h.isFund -> " (fund, no earnings)"
+                    h.symbol == null -> " (non-US, not tracked yet)"
+                    !h.t212Ticker.endsWith("_US_EQ") -> " (via ${h.t212Ticker})"
+                    else -> ""
+                }
                 Text(
-                    if (h.symbol == null) "${h.name} (non-US, not tracked yet)" else h.name,
+                    h.name + note,
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (h.symbol == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                 )

@@ -92,8 +92,9 @@ class RadarViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val msg = try {
                 val holdings = repo.syncPortfolio()
-                val us = holdings.count { it.symbol != null }
-                "Connected: ${holdings.size} positions ($us US stocks tracked)"
+                val tracked = holdings.count { it.symbol != null }
+                val funds = holdings.count { it.isFund }
+                "Connected: ${holdings.size} positions ($tracked tracked, $funds funds)"
             } catch (e: Exception) {
                 "Connection failed: ${e.message}. Check the key, secret and Practice switch."
             }

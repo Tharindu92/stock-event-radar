@@ -11,9 +11,14 @@ data class DailyClose(val date: LocalDate, val close: Double)
 object YahooApi {
     fun dailyCloses(symbol: String, range: String = "2y"): List<DailyClose> {
         val yahooSymbol = symbol.replace('.', '-') // BRK.B -> BRK-B
-        val root = JSONObject(
-            Http.get("https://query1.finance.yahoo.com/v8/finance/chart/$yahooSymbol?range=$range&interval=1d")
-        )
+        val path = "/v8/finance/chart/$yahooSymbol?range=$range&interval=1d"
+        // Yahoo has two equivalent hosts; fall back to the second if the first is unreachable.
+        val body = try {
+            Http.get("https://query1.finance.yahoo.com$path")
+        } catch (e: java.io.IOException) {
+            Http.get("https://query2.finance.yahoo.com$path")
+        }
+        val root = JSONObject(body)
         val result = root.optJSONObject("chart")?.optJSONArray("result")?.optJSONObject(0)
             ?: return emptyList()
         val zone = runCatching {

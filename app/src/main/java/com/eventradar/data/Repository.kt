@@ -18,10 +18,37 @@ class Repository(context: Context) {
     suspend fun syncPortfolio(): List<Holding> = withContext(Dispatchers.IO) {
         val s = store.t212
         if (!s.configured) return@withContext store.portfolioHoldings
-        val holdings = Trading212Api(s.apiKey, s.apiSecret, s.practice).positions()
+        val holdings = resolveUsListings(Trading212Api(s.apiKey, s.apiSecret, s.practice).positions())
         store.portfolioHoldings = holdings
         holdings
     }
+
+    /**
+     * Resolves the real US ticker of every stock holding via its ISIN. Needed because
+     * Trading 212 tickers can be outdated (e.g. "SVFC_US_EQ" is Symbotic = SYM) and because
+     * US companies bought on Xetra ("NTHd_EQ") have no US ticker at all.
+     */
+    private fun resolveUsListings(holdings: List<Holding>): List<Holding> {
+        val unknown = holdings
+            .filter { !it.isFund && it.isin.isNotBlank() && store.cachedUsTicker(it.isin) == null }
+            .map { it.isin }
+        if (unknown.isNotEmpty()) {
+            runCatching { store.saveUsTickers(OpenFigiApi.usTickers(unknown)) }
+        }
+        return holdings.map { h ->
+            if (h.isFund || h.isin.isBlank()) return@map h
+            val ticker = store.cachedUsTicker(h.isin)?.ifBlank { null }
+            when {
+                // European ordinaries only trade OTC in the US (e.g. Rheinmetall = RNMBF) and are
+                // not in the US earnings calendar, so treat them as not covered yet.
+                ticker != null && isOtcForeignOrdinary(ticker, h) -> h.copy(symbol = null)
+                else -> h.copy(symbol = ticker ?: h.symbol)
+            }
+        }
+    }
+
+    private fun isOtcForeignOrdinary(ticker: String, h: Holding) =
+        !h.isUsCompany && ticker.length == 5 && ticker.endsWith("F")
 
     /**
      * Scans the next [daysAhead] calendar days for earnings of watched or owned stocks
@@ -38,8 +65,10 @@ class Repository(context: Context) {
             store.portfolioHoldings
         }
         val owned = holdings.mapNotNull { it.symbol }.toSet()
-        val skipped = holdings.count { it.symbol == null }
-        if (skipped > 0) warnings += "$skipped non-US holding(s) skipped (calendar covers US listings only)."
+        val untracked = holdings.filter { it.symbol == null && !it.isFund }
+        if (untracked.isNotEmpty()) {
+            warnings += "Not covered yet (non-US companies): " + untracked.joinToString { it.name }
+        }
 
         val watched = owned + store.watchlist
         if (watched.isEmpty()) {

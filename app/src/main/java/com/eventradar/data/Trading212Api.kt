@@ -3,7 +3,28 @@ package com.eventradar.data
 import org.json.JSONArray
 import java.util.Base64
 
-data class Holding(val t212Ticker: String, val symbol: String?, val name: String)
+/**
+ * A Trading 212 position. [symbol] is the US ticker used for the earnings calendar, or null
+ * when it isn't (yet) known, e.g. for funds or non-US companies.
+ */
+data class Holding(
+    val t212Ticker: String,
+    val symbol: String?,
+    val name: String,
+    val isin: String = "",
+) {
+    /** ETFs and other funds (Irish/Luxembourg ISINs or fund names) never report earnings. */
+    val isFund: Boolean
+        get() = isin.startsWith("IE") || isin.startsWith("LU") ||
+            FUND_WORDS.any { name.contains(it, ignoreCase = true) }
+
+    /** A US company bought on a European exchange (e.g. Xetra), resolvable via its ISIN. */
+    val isUsCompany: Boolean get() = isin.startsWith("US")
+
+    private companion object {
+        val FUND_WORDS = listOf("iShares", "Vanguard", "Xtrackers", "SPDR", "Amundi", "Invesco", "WisdomTree", "ETF", "UCITS")
+    }
+}
 
 /**
  * Read-only access to the Trading 212 public API (Invest / Stocks ISA accounts).
@@ -34,15 +55,13 @@ class Trading212Api(
                 t212Ticker = ticker,
                 symbol = usSymbolFromT212(ticker),
                 name = instrument.optString("name", ticker),
+                isin = instrument.optString("isin"),
             )
         }
     }
 
     companion object {
-        /**
-         * "AAPL_US_EQ" -> "AAPL". Non-US listings (e.g. "VODl_EQ") return null for now,
-         * because the free earnings calendar only covers US listings.
-         */
+        /** "AAPL_US_EQ" -> "AAPL". Other listings (e.g. "NTHd_EQ" on Xetra) return null. */
         fun usSymbolFromT212(ticker: String): String? =
             ticker.takeIf { it.endsWith("_US_EQ") }?.removeSuffix("_US_EQ")?.uppercase()
     }
