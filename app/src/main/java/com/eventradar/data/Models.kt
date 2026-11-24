@@ -31,8 +31,11 @@ data class EarningsEvent(
         get() = if (timing == Timing.AFTER_CLOSE) nextWeekday(date) else date
 }
 
-/** The price reaction to one past earnings report (signed %, e.g. -12.4). */
-data class PastMove(val reportDate: LocalDate, val changePct: Double)
+/**
+ * The price reaction to one past earnings report (signed %, e.g. -12.4), and the run-up:
+ * how much the price moved in the [MoveCalculator.RUN_UP_DAYS] trading days BEFORE it.
+ */
+data class PastMove(val reportDate: LocalDate, val changePct: Double, val runUpPct: Double? = null)
 
 /** How strongly the stock reacted to its recent earnings reports (avg/max are absolute %). */
 data class MoveStats(
@@ -52,6 +55,21 @@ data class RadarItem(
     val inPortfolio: Boolean,
     /** After-hours / pre-market move once the report is out, before regular trading reacts. */
     val earlyMove: EarlyMove? = null,
+    /** How much the price moved in the days before the report (the "rally"). */
+    val runUp: RunUp? = null,
+)
+
+/**
+ * Price change from the close [MoveCalculator.RUN_UP_DAYS] trading days ago ([fromDate]) to
+ * [price]: the last close before the reaction day, or the live price during today's session
+ * ([live] = true). [asOf] is US Eastern time.
+ */
+data class RunUp(
+    val pct: Double,
+    val fromDate: LocalDate,
+    val price: Double,
+    val asOf: java.time.LocalDateTime,
+    val live: Boolean,
 )
 
 /** A price from extended trading (US time), compared with the last regular close before the reaction day. */

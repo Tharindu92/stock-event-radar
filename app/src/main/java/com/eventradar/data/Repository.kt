@@ -17,6 +17,9 @@ class Repository(context: Context) {
 
     private companion object {
         val NEW_YORK: ZoneId = ZoneId.of("America/New_York")
+
+        /** Watch the run-up for reports up to a week away. */
+        const val RUN_UP_WINDOW_DAYS = 7
     }
 
     /** Pulls Trading 212 holdings (if a key is set) and returns the US symbols. */
@@ -97,12 +100,16 @@ class Repository(context: Context) {
             .distinctBy { it.symbol to it.date }
             .sortedWith(compareBy({ it.date }, { it.symbol }))
             .map { event ->
+                val daysUntil = ChronoUnit.DAYS.between(today, event.date).toInt()
+                // Recent prices only matter close to the report: one download for run-up + early move.
+                val closes = if (daysUntil <= RUN_UP_WINDOW_DAYS) recentCloses(event.symbol) else null
                 RadarItem(
                     event = event,
                     stats = statsFor(event.symbol, today, warnings),
-                    daysUntil = ChronoUnit.DAYS.between(today, event.date).toInt(),
+                    daysUntil = daysUntil,
                     inPortfolio = event.symbol in owned,
-                    earlyMove = earlyMoveFor(event),
+                    earlyMove = closes?.let { earlyMoveFor(event, it) },
+                    runUp = closes?.let { runUpFor(event, it) },
                 )
             }
 
@@ -187,8 +194,26 @@ class Repository(context: Context) {
         if (changed) store.predictions = updated
     }
 
+    private fun recentCloses(symbol: String): List<DailyClose> = try {
+        NasdaqApi.dailyCloses(symbol, years = 1)
+    } catch (ex: Exception) {
+        android.util.Log.w("EventRadar", "Prices for $symbol failed", ex)
+        emptyList()
+    }
+
+    /** The rally (or slide) into the report, using the live price while the market is open. */
+    private fun runUpFor(e: EarningsEvent, closes: List<DailyClose>): RunUp? {
+        val live = try {
+            NasdaqApi.liveQuote(e.symbol)
+        } catch (ex: Exception) {
+            android.util.Log.w("EventRadar", "Live quote ${e.symbol} failed", ex)
+            null
+        }
+        return MoveCalculator.runUp(e, closes, live)
+    }
+
     /** After-hours / pre-market move, only between the release and the reaction day's close. */
-    private fun earlyMoveFor(e: EarningsEvent): EarlyMove? {
+    private fun earlyMoveFor(e: EarningsEvent, closes: List<DailyClose>): EarlyMove? {
         val now = ZonedDateTime.now(NEW_YORK).toLocalDateTime()
         val start = if (e.timing == Timing.AFTER_CLOSE) e.date.atTime(16, 0) else e.date.atTime(4, 0)
         if (now.isBefore(start) || !now.isBefore(e.reactionDay.atTime(16, 0))) return null
@@ -201,7 +226,6 @@ class Repository(context: Context) {
                     null
                 }
             }
-            val closes = NasdaqApi.dailyCloses(e.symbol, years = 1)
             MoveCalculator.earlyMove(e, quotes, closes).also {
                 android.util.Log.i(
                     "EventRadar",

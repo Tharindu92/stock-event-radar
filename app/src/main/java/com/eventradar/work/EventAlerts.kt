@@ -18,6 +18,9 @@ data class Alert(val key: String, val title: String, val text: String)
  * after-hours / pre-market move, and the final result. Pure logic, so it can be unit-tested.
  */
 object EventAlerts {
+    /** A run-up of this size (either way) before a report triggers a notification. */
+    const val RALLY_ALERT_PCT = 8.0
+
     private val day = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)
 
     private fun dir(up: Boolean) = if (up) "▲ Up" else "▼ Down"
@@ -46,7 +49,24 @@ object EventAlerts {
             )
         }
 
-        // 2. First after-hours / pre-market move after the report.
+        // 2. Big run-up (or slide) in the days before the report, while the report is still ahead.
+        for (item in items) {
+            val r = item.runUp ?: continue
+            val e = item.event
+            if (kotlin.math.abs(r.pct) < RALLY_ALERT_PCT || !nowNy.isBefore(publishTimeNy(e.date, e.timing))) continue
+            alerts += Alert(
+                key = "rally|${e.symbol}|${e.date}",
+                title = "${if (r.pct > 0) "📈" else "📉"} ${e.symbol} %+.1f%% in the %d trading days before its report"
+                    .format(r.pct, com.eventradar.data.MoveCalculator.RUN_UP_DAYS),
+                text = "Reports ${e.date.format(day)} ${timingText(e.timing)}" +
+                    (MarketTime.releaseText(e.date, e.timing, zone)?.let { " ($it your time)" } ?: "") + ". " +
+                    (if (r.pct > 0) "Good news may already be in the price, so even good results can drop it."
+                    else "Bad news may already be in the price, so the reaction can bounce back up.") +
+                    pastRunUps(item, r.pct) + " Not advice.",
+            )
+        }
+
+        // 3. First after-hours / pre-market move after the report.
         for (item in items) {
             val m = item.earlyMove ?: continue
             val e = item.event
@@ -61,7 +81,7 @@ object EventAlerts {
             )
         }
 
-        // 3. Result, for guesses scored in the last few days (not old history).
+        // 4. Result, for guesses scored in the last few days (not old history).
         val scored = predictions.filter { it.resolved }
         for (p in scored) {
             if (p.reactionDay.isBefore(nowNy.toLocalDate().minusDays(3))) continue
@@ -81,6 +101,20 @@ object EventAlerts {
         val date = key.split("|").getOrNull(2)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
         date == null || !date.isBefore(today.minusDays(14))
     }.toSet()
+
+    /** " Past reports after a similar rise: Aug +6% → −5%, …" from the stock's own history. */
+    private fun pastRunUps(item: RadarItem, pct: Double): String {
+        val similar = item.stats?.history.orEmpty().filter { m ->
+            val r = m.runUpPct ?: return@filter false
+            (r > 0) == (pct > 0) && kotlin.math.abs(r) >= 5
+        }
+        if (similar.isEmpty()) return ""
+        val month = DateTimeFormatter.ofPattern("MMM", Locale.ENGLISH)
+        val fell = similar.count { it.changePct < 0 }
+        return " Past reports after a ${if (pct > 0) "rise" else "drop"} of 5%+: " +
+            similar.joinToString { "%s %+.0f%% → %+.0f%%".format(it.reportDate.format(month), it.runUpPct, it.changePct) } +
+            " (fell ${fell} of ${similar.size})."
+    }
 
     private fun timingText(t: Timing) = when (t) {
         Timing.BEFORE_OPEN -> "before the open"

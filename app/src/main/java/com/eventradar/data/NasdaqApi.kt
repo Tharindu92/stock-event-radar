@@ -6,6 +6,9 @@ import java.time.format.DateTimeFormatter
 
 data class ExtendedQuote(val price: Double, val preMarket: Boolean, val asOf: java.time.LocalDateTime)
 
+/** Last trade during the regular session (US Eastern time). */
+data class LiveQuote(val price: Double, val asOf: java.time.LocalDateTime)
+
 /** Free, key-less Nasdaq endpoints for the US earnings calendar and past report dates. */
 object NasdaqApi {
     private val reportedFormat = DateTimeFormatter.ofPattern("M/d/yyyy")
@@ -80,6 +83,23 @@ object NasdaqApi {
             ?.let { runCatching { java.time.LocalTime.parse(it) }.getOrNull() }
         val time = lastTrade ?: java.time.LocalTime.parse(updated.groupValues[2].padStart(8, '0'), updatedTime)
         return ExtendedQuote(price, preMarket, day.atTime(time))
+    }
+
+    /** Live price during regular trading hours, or null when the market is closed. */
+    fun liveQuote(symbol: String): LiveQuote? =
+        parseLive(Http.get("https://api.nasdaq.com/api/quote/$symbol/info?assetclass=stocks"))
+
+    /** Outside the regular session Nasdaq's "last sale" is an extended-hours price, so it is ignored. */
+    fun parseLive(json: String): LiveQuote? {
+        val data = JSONObject(json).optJSONObject("data") ?: return null
+        if (!data.optString("marketStatus").equals("Open", ignoreCase = true)) return null
+        val primary = data.optJSONObject("primaryData") ?: return null
+        val price = primary.optString("lastSalePrice").replace("$", "").replace(",", "").toDoubleOrNull()
+            ?: return null
+        val stamp = updatedRegex.find(primary.optString("lastTradeTimestamp")) ?: return null
+        val day = LocalDate.parse(stamp.groupValues[1], updatedDate)
+        val time = java.time.LocalTime.parse(stamp.groupValues[2].padStart(8, '0'), updatedTime)
+        return LiveQuote(price, day.atTime(time))
     }
 
     /** Dates of the last (up to 4) earnings reports for [symbol]. */

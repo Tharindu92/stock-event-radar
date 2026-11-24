@@ -12,7 +12,7 @@ import com.eventradar.data.Repository
 import java.util.concurrent.TimeUnit
 
 /**
- * Runs about every hour. Refreshes only when something is going on (a report within 2 days,
+ * Runs about every hour. Refreshes only when something is going on (a report within 7 days,
  * yesterday's report still reacting, or a guess waiting for its result), otherwise every 6 hours.
  * Sends the morning heads-up plus AI-guess / after-hours / result notifications.
  */
@@ -21,7 +21,7 @@ class DailyCheckWorker(context: Context, params: WorkerParameters) : CoroutineWo
     override suspend fun doWork(): Result = try {
         val repo = Repository(applicationContext)
         val store = repo.store
-        val busy = store.lastItems.any { it.daysUntil in -3..2 } || store.predictions.any { !it.resolved }
+        val busy = store.lastItems.any { it.daysUntil in -3..7 } || store.predictions.any { !it.resolved }
         val stale = System.currentTimeMillis() - store.lastRefreshMillis > TimeUnit.HOURS.toMillis(6)
         val items = if (busy || stale) repo.refresh().items else store.lastItems
         if (!Notifier.isQuietHours()) Notifier.notifyUpcoming(applicationContext, store, items)

@@ -118,19 +118,23 @@ class Store(context: Context) {
         return runCatching {
             val o = JSONObject(raw)
             if (today.toEpochDay() - o.getLong("day") > 30) return null
-            if (!o.has("h")) return null // cached before per-report history existed
+            if (o.optInt("v") < 2) return null // cached before run-ups were stored
             statsFromJson(o)
         }.getOrNull()
     }
 
     fun saveStats(symbol: String, stats: MoveStats, today: LocalDate) {
-        val o = statsToJson(stats, JSONObject()).put("day", today.toEpochDay())
+        val o = statsToJson(stats, JSONObject()).put("day", today.toEpochDay()).put("v", 2)
         prefs.edit().putString("stats_$symbol", o.toString()).apply()
     }
 
     private fun statsToJson(s: MoveStats, o: JSONObject): JSONObject {
         val h = JSONArray()
-        s.history.forEach { h.put(JSONObject().put("d", it.reportDate.toString()).put("c", it.changePct)) }
+        s.history.forEach { m ->
+            val j = JSONObject().put("d", m.reportDate.toString()).put("c", m.changePct)
+            m.runUpPct?.let { j.put("r", it) }
+            h.put(j)
+        }
         return o.put("avg", s.avgMovePct).put("max", s.maxMovePct).put("n", s.samples).put("h", h)
     }
 
@@ -138,7 +142,7 @@ class Store(context: Context) {
         val h = o.optJSONArray("h") ?: JSONArray()
         val history = (0 until h.length()).map {
             val m = h.getJSONObject(it)
-            PastMove(LocalDate.parse(m.getString("d")), m.getDouble("c"))
+            PastMove(LocalDate.parse(m.getString("d")), m.getDouble("c"), if (m.has("r")) m.getDouble("r") else null)
         }
         return MoveStats(o.getDouble("avg"), o.getDouble("max"), o.getInt("n"), history)
     }
@@ -171,6 +175,10 @@ class Store(context: Context) {
                 .put("timing", e.timing.name).put("eps", e.epsForecast ?: "").put("cap", e.marketCap ?: "")
                 .put("days", item.daysUntil).put("owned", item.inPortfolio)
             item.stats?.let { statsToJson(it, o) }
+            item.runUp?.let {
+                o.put("ru_pct", it.pct).put("ru_from", it.fromDate.toString()).put("ru_price", it.price)
+                    .put("ru_at", it.asOf.toString()).put("ru_live", it.live)
+            }
             item.earlyMove?.let {
                 o.put("em_pct", it.pct).put("em_price", it.price).put("em_pre", it.preMarket)
                     .put("em_at", it.asOf.toString())
@@ -199,6 +207,10 @@ class Store(context: Context) {
                 earlyMove = if (o.has("em_pct")) EarlyMove(
                     o.getDouble("em_pct"), o.getDouble("em_price"), o.getBoolean("em_pre"),
                     java.time.LocalDateTime.parse(o.getString("em_at")),
+                ) else null,
+                runUp = if (o.has("ru_pct")) RunUp(
+                    o.getDouble("ru_pct"), LocalDate.parse(o.getString("ru_from")), o.getDouble("ru_price"),
+                    java.time.LocalDateTime.parse(o.getString("ru_at")), o.getBoolean("ru_live"),
                 ) else null,
             )
         }

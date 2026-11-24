@@ -12,6 +12,8 @@ import kotlin.math.abs
  *  - close(next trading day) vs close(D)     -> catches after-close reports
  */
 object MoveCalculator {
+    /** Trading days counted as the "run-up" into a report (one trading week). */
+    const val RUN_UP_DAYS = 5
 
     /** Signed % reaction per report, newest first. */
     fun reactions(closes: List<DailyClose>, reportDates: List<LocalDate>): List<PastMove> {
@@ -21,7 +23,11 @@ object MoveCalculator {
             if (i <= 0) return@mapNotNull null // report is outside the price history
             val sameDay = change(sorted[i - 1].close, sorted[i].close)
             val nextDay = if (i + 1 < sorted.size) change(sorted[i].close, sorted[i + 1].close) else 0.0
-            PastMove(report, if (abs(nextDay) > abs(sameDay)) nextDay else sameDay)
+            val afterClose = abs(nextDay) > abs(sameDay)
+            // The run-up ends at the last close before the reaction day.
+            val end = if (afterClose) i else i - 1
+            val runUp = if (end >= RUN_UP_DAYS) change(sorted[end - RUN_UP_DAYS].close, sorted[end].close) else null
+            PastMove(report, if (afterClose) nextDay else sameDay, runUp)
         }
     }
 
@@ -44,6 +50,24 @@ object MoveCalculator {
     }
 
     private fun change(from: Double, to: Double) = (to / from - 1.0) * 100.0
+
+    /**
+     * The run-up into an upcoming report: from the close [RUN_UP_DAYS] trading days ago to the
+     * last close before the reaction day. While today's session is open (and today is before the
+     * reaction day), the [live] price stands in for today's close. Times are US Eastern.
+     */
+    fun runUp(e: EarningsEvent, closes: List<DailyClose>, live: LiveQuote?): RunUp? {
+        val before = closes.filter { it.date < e.reactionDay }.sortedBy { it.date }
+        val today = live?.asOf?.toLocalDate()
+        if (live != null && today != null && today < e.reactionDay && (before.isEmpty() || before.last().date < today)) {
+            // Today's close isn't in the data yet, so today is the last of the RUN_UP_DAYS.
+            val from = before.getOrNull(before.size - RUN_UP_DAYS) ?: return null
+            return RunUp(change(from.close, live.price), from.date, live.price, live.asOf, live = true)
+        }
+        val last = before.lastOrNull() ?: return null
+        val from = before.getOrNull(before.size - 1 - RUN_UP_DAYS) ?: return null
+        return RunUp(change(from.close, last.close), from.date, last.close, last.date.atTime(16, 0), live = false)
+    }
 
     /**
      * The early (extended-trading) reaction to a report: the latest after-hours or pre-market trade

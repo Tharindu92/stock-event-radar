@@ -166,10 +166,16 @@ private fun HistorySheet(item: RadarItem, prediction: Prediction?, onDismiss: ()
 private fun PastMovesTable(s: com.eventradar.data.MoveStats) {
     Column {
             // header
+            Text(
+                "Before = the ${com.eventradar.data.MoveCalculator.RUN_UP_DAYS} trading days into the report. " +
+                    "After = the reaction day.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                 TableHeader("Report", Modifier.weight(1f))
-                TableHeader("Move", Modifier.weight(1f), TextAlign.End)
-                TableHeader("Direction", Modifier.weight(1f), TextAlign.End)
+                TableHeader("Before", Modifier.weight(1f), TextAlign.End)
+                TableHeader("After", Modifier.weight(1.2f), TextAlign.End)
             }
             HorizontalDivider()
             s.history.forEach { m ->
@@ -181,13 +187,14 @@ private fun PastMovesTable(s: com.eventradar.data.MoveStats) {
                 ) {
                     Text(m.reportDate.format(monthFormat), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                     Text(
-                        "%+.1f%%".format(m.changePct), Modifier.weight(1f),
-                        style = MaterialTheme.typography.bodyLarge, color = color,
-                        fontWeight = FontWeight.SemiBold, textAlign = TextAlign.End,
+                        m.runUpPct?.let { "%+.1f%%".format(it) } ?: "–", Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.End,
+                        color = m.runUpPct?.let { if (it >= 0) UP else DOWN } ?: MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Text(
-                        if (up) "▲ Up" else "▼ Down", Modifier.weight(1f),
-                        style = MaterialTheme.typography.bodyLarge, color = color, textAlign = TextAlign.End,
+                        (if (up) "▲ " else "▼ ") + "%+.1f%%".format(m.changePct), Modifier.weight(1.2f),
+                        style = MaterialTheme.typography.bodyLarge, color = color,
+                        fontWeight = FontWeight.SemiBold, textAlign = TextAlign.End,
                     )
                 }
                 HorizontalDivider()
@@ -249,6 +256,7 @@ private fun EventCard(item: RadarItem, prediction: Prediction?, onClick: () -> U
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            item.runUp?.let { RunUpLine(it) }
             item.earlyMove?.let { EarlyMoveLine(it, e.reactionDay) }
             Spacer(Modifier.padding(top = 6.dp))
             val s = item.stats
@@ -283,6 +291,44 @@ private fun EventCard(item: RadarItem, prediction: Prediction?, onClick: () -> U
                 )
             }
             prediction?.let { AiGuessLine(it) }
+        }
+    }
+}
+
+private val dayMonth = java.time.format.DateTimeFormatter.ofPattern("EEE d MMM", java.util.Locale.ENGLISH)
+
+/** "📈 Before the report: +20.5% in 5 trading days" plus a warning when the run-up is big. */
+@Composable
+private fun RunUpLine(r: com.eventradar.data.RunUp) {
+    Column(Modifier.padding(top = 6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(if (r.pct >= 0) "📈 Before the report: " else "📉 Before the report: ", style = MaterialTheme.typography.bodyMedium)
+            Text(
+                "%+.1f%%".format(r.pct),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = if (r.pct >= 0) UP else DOWN,
+            )
+            Text(
+                " in ${com.eventradar.data.MoveCalculator.RUN_UP_DAYS} trading days",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        val source = if (r.live) "live \$%.2f at %s your time".format(r.price, MarketTime.local(r.asOf))
+        else "close \$%.2f".format(r.price)
+        Text(
+            "Since the ${r.fromDate.format(dayMonth)} close · $source",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (kotlin.math.abs(r.pct) >= com.eventradar.work.EventAlerts.RALLY_ALERT_PCT) {
+            Text(
+                if (r.pct > 0) "Big rally: good news may already be in the price, so even good results can drop it."
+                else "Big slide: bad news may already be in the price, so the reaction can bounce back up.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.tertiary,
+            )
         }
     }
 }

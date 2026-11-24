@@ -61,6 +61,30 @@ class EventAlertsTest {
     }
 
     @Test
+    fun rallyAlertOnlyWhenBigAndBeforeTheReport() {
+        val history = com.eventradar.data.MoveStats(
+            8.0, 12.0, 2,
+            listOf(
+                com.eventradar.data.PastMove(d("2026-08-28"), -5.0, runUpPct = 6.0),
+                com.eventradar.data.PastMove(d("2026-05-29"), 3.0, runUpPct = 1.0),
+            ),
+        )
+        val rally = dellItem.copy(
+            stats = history,
+            runUp = com.eventradar.data.RunUp(20.5, d("2026-11-16"), 334.91, t("2026-11-23T16:00"), live = false),
+        )
+        val a = EventAlerts.due(listOf(rally), emptyList(), emptySet(), t("2026-11-23T20:00")).single()
+        assertEquals("rally|DELL|2026-11-24", a.key)
+        assertEquals("📈 DELL +20.5% in the 5 trading days before its report", a.title)
+        assertTrue(a.text, a.text.contains("Aug +6% → -5% (fell 1 of 1)"))
+
+        // small run-up: no alert; after the release: no alert
+        val small = rally.copy(runUp = rally.runUp!!.copy(pct = 3.0))
+        assertTrue(EventAlerts.due(listOf(small), emptyList(), emptySet(), t("2026-11-23T20:00")).isEmpty())
+        assertTrue(EventAlerts.due(listOf(rally), emptyList(), emptySet(), t("2026-11-24T16:30")).isEmpty())
+    }
+
+    @Test
     fun pruneDropsOldKeys() {
         val keys = setOf("ai|DELL|2026-11-24", "result|SYM|2026-10-01")
         assertEquals(setOf("ai|DELL|2026-11-24"), EventAlerts.prune(keys, d("2026-11-25")))
