@@ -67,6 +67,7 @@ class RadarViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val result = repo.refresh()
                 if (notify) Notifier.notifyUpcoming(getApplication(), store, result.items, force = true)
+                Notifier.notifyEvents(getApplication(), store, result.items, post = notify)
                 _state.update {
                     it.copy(
                         items = result.items,

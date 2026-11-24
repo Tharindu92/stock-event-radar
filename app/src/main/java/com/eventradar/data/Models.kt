@@ -94,3 +94,9 @@ fun nextWeekday(date: LocalDate): LocalDate {
     while (d.dayOfWeek == DayOfWeek.SATURDAY || d.dayOfWeek == DayOfWeek.SUNDAY) d = d.plusDays(1)
     return d
 }
+
+/** When the numbers become public (US Eastern). Before-open or unknown: assume 09:00. */
+fun publishTimeNy(date: LocalDate, timing: Timing): java.time.LocalDateTime = when (timing) {
+    Timing.AFTER_CLOSE -> date.atTime(16, 0)
+    else -> date.atTime(9, 0)
+}

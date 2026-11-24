@@ -9,18 +9,23 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.eventradar.data.Repository
-import java.time.Duration
-import java.time.LocalDateTime
-import java.time.LocalTime
 import java.util.concurrent.TimeUnit
 
-/** Runs once a day: refreshes the radar and notifies about events in the next 2 days. */
+/**
+ * Runs about every hour. Refreshes only when something is going on (a report within 2 days,
+ * yesterday's report still reacting, or a guess waiting for its result), otherwise every 6 hours.
+ * Sends the morning heads-up plus AI-guess / after-hours / result notifications.
+ */
 class DailyCheckWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result = try {
         val repo = Repository(applicationContext)
-        val result = repo.refresh()
-        Notifier.notifyUpcoming(applicationContext, repo.store, result.items)
+        val store = repo.store
+        val busy = store.lastItems.any { it.daysUntil in -3..2 } || store.predictions.any { !it.resolved }
+        val stale = System.currentTimeMillis() - store.lastRefreshMillis > TimeUnit.HOURS.toMillis(6)
+        val items = if (busy || stale) repo.refresh().items else store.lastItems
+        if (!Notifier.isQuietHours()) Notifier.notifyUpcoming(applicationContext, store, items)
+        Notifier.notifyEvents(applicationContext, store, items, post = true)
         Result.success()
     } catch (e: Exception) {
         if (runAttemptCount < 3) Result.retry() else Result.failure()
@@ -28,21 +33,15 @@ class DailyCheckWorker(context: Context, params: WorkerParameters) : CoroutineWo
 
     companion object {
         private const val WORK_NAME = "daily-earnings-check"
-        private val RUN_AT: LocalTime = LocalTime.of(7, 30) // local phone time
 
         fun schedule(context: Context) {
-            val now = LocalDateTime.now()
-            var next = now.toLocalDate().atTime(RUN_AT)
-            if (!next.isAfter(now)) next = next.plusDays(1)
-            val delay = Duration.between(now, next)
-
-            val request = PeriodicWorkRequestBuilder<DailyCheckWorker>(24, TimeUnit.HOURS)
-                .setInitialDelay(delay.toMinutes(), TimeUnit.MINUTES)
+            val request = PeriodicWorkRequestBuilder<DailyCheckWorker>(1, TimeUnit.HOURS)
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .build()
 
+            // UPDATE replaces the old once-a-day schedule on phones that already have it.
             WorkManager.getInstance(context)
-                .enqueueUniquePeriodicWork(WORK_NAME, ExistingPeriodicWorkPolicy.KEEP, request)
+                .enqueueUniquePeriodicWork(WORK_NAME, ExistingPeriodicWorkPolicy.UPDATE, request)
         }
     }
 }

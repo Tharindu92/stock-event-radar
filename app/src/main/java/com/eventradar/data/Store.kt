@@ -153,6 +153,11 @@ class Store(context: Context) {
         set(value) = prefs.edit().putLong("last_refresh", value).apply()
 
     // --- Notification de-duplication ---
+    /** Keys of AI-guess / after-hours / result notifications already sent. */
+    var alertKeys: Set<String>
+        get() = prefs.getStringSet("alert_keys", emptySet())!!.toSet()
+        set(value) = prefs.edit().putStringSet("alert_keys", value.toSet()).apply()
+
     var notifiedKeys: Set<String>
         get() = prefs.getStringSet("notified", emptySet())!!.toSet()
         set(value) = prefs.edit().putStringSet("notified", value.toSet()).apply()

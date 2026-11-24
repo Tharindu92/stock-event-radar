@@ -215,10 +215,7 @@ class Repository(context: Context) {
     }
 
     /** When the numbers become public (US time). */
-    private fun publishTime(e: EarningsEvent): ZonedDateTime = when (e.timing) {
-        Timing.AFTER_CLOSE -> e.date.atTime(16, 0)
-        else -> e.date.atTime(9, 0) // before open, or unknown: assume before the open
-    }.atZone(NEW_YORK)
+    private fun publishTime(e: EarningsEvent): ZonedDateTime = publishTimeNy(e.date, e.timing).atZone(NEW_YORK)
 
     private fun statsFor(symbol: String, today: LocalDate, warnings: MutableList<String>): MoveStats? {
         store.cachedStats(symbol, today)?.let { return it }
