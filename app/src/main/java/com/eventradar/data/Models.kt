@@ -78,7 +78,15 @@ data class EarlyMove(
     val price: Double,
     val preMarket: Boolean,
     val asOf: java.time.LocalDateTime,
-)
+    /** Trading 212's overnight price (20:00–04:00 US time), which Nasdaq does not show. */
+    val overnight: Boolean = false,
+) {
+    val sessionName get() = when {
+        overnight -> "overnight"
+        preMarket -> "pre-market"
+        else -> "after-hours"
+    }
+}
 
 /**
  * An AI guess made BEFORE an earnings report, later scored against the real move.

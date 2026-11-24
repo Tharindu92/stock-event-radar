@@ -41,6 +41,21 @@ object MoveCalculator {
         return MoveStats(avgMovePct = sizes.average(), maxMovePct = sizes.max(), samples = sizes.size, history = history)
     }
 
+    /**
+     * Trading 212's price as an overnight quote, only during the overnight session (20:00–04:00
+     * New York, [nowNy]) and only when it is plausible and adds something: a price far from the
+     * last close is probably in another currency, and a price equal to the last after-hours trade
+     * means there was no overnight trading.
+     */
+    fun overnightQuote(t212Price: Double?, nowNy: java.time.LocalDateTime, lastClose: Double?, latest: ExtendedQuote?): ExtendedQuote? {
+        if (t212Price == null || lastClose == null) return null
+        val hour = nowNy.hour
+        if (hour in 4 until 20) return null
+        if (abs(t212Price / lastClose - 1) > 0.5) return null
+        if (latest != null && abs(latest.price - t212Price) < 0.005) return null
+        return ExtendedQuote(t212Price, preMarket = false, asOf = nowNy.withSecond(0).withNano(0), overnight = true)
+    }
+
     /** Close-to-close % change on [day] (vs. the previous trading day), or null if not in the data yet. */
     fun changeOn(closes: List<DailyClose>, day: LocalDate): Double? {
         val sorted = closes.sortedBy { it.date }
@@ -82,6 +97,6 @@ object MoveCalculator {
         val base = closes.lastOrNull { it.date < e.reactionDay } ?: return null
         // For an after-close report the base must be that day's close; Nasdaq can lag right after 16:00.
         if (e.timing == Timing.AFTER_CLOSE && base.date != e.date) return null
-        return EarlyMove((q.price / base.close - 1) * 100, q.price, q.preMarket, q.asOf)
+        return EarlyMove((q.price / base.close - 1) * 100, q.price, q.preMarket, q.asOf, q.overnight)
     }
 }

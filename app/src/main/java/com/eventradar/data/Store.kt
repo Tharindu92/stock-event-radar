@@ -185,7 +185,7 @@ class Store(context: Context) {
             }
             item.earlyMove?.let {
                 o.put("em_pct", it.pct).put("em_price", it.price).put("em_pre", it.preMarket)
-                    .put("em_at", it.asOf.toString())
+                    .put("em_at", it.asOf.toString()).put("em_on", it.overnight)
             }
             arr.put(o)
         }
@@ -210,7 +210,7 @@ class Store(context: Context) {
                 inPortfolio = o.getBoolean("owned"),
                 earlyMove = if (o.has("em_pct")) EarlyMove(
                     o.getDouble("em_pct"), o.getDouble("em_price"), o.getBoolean("em_pre"),
-                    java.time.LocalDateTime.parse(o.getString("em_at")),
+                    java.time.LocalDateTime.parse(o.getString("em_at")), o.optBoolean("em_on"),
                 ) else null,
                 runUp = if (o.has("ru_pct")) RunUp(
                     o.getDouble("ru_pct"), LocalDate.parse(o.getString("ru_from")), o.getDouble("ru_price"),

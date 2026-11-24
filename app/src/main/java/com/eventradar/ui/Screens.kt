@@ -339,7 +339,11 @@ private fun EarlyMoveLine(m: com.eventradar.data.EarlyMove, reactionDay: java.ti
     Column(Modifier.padding(top = 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                if (m.preMarket) "⚡ Pre-market: " else "⚡ After-hours: ",
+                when {
+                    m.overnight -> "🌙 Overnight (Trading 212): "
+                    m.preMarket -> "⚡ Pre-market: "
+                    else -> "⚡ After-hours: "
+                },
                 style = MaterialTheme.typography.bodyMedium,
             )
             Text(

@@ -78,7 +78,7 @@ object EventAlerts {
         for (item in items) {
             val m = item.earlyMove ?: continue
             val e = item.event
-            val session = if (m.preMarket) "pre-market" else "after-hours"
+            val session = m.sessionName
             val guess = predictions.filter { it.eventKey == "${e.symbol}|${e.date}" }.minByOrNull { it.early }
                 ?.let { " AI guessed ${dir(it.up)}." } ?: ""
             alerts += Alert(

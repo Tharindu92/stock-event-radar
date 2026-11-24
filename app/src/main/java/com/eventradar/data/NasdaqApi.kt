@@ -4,7 +4,13 @@ import org.json.JSONObject
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
-data class ExtendedQuote(val price: Double, val preMarket: Boolean, val asOf: java.time.LocalDateTime)
+/** An extended-hours price. [overnight] = from Trading 212's overnight session (Nasdaq has none). */
+data class ExtendedQuote(
+    val price: Double,
+    val preMarket: Boolean,
+    val asOf: java.time.LocalDateTime,
+    val overnight: Boolean = false,
+)
 
 /** Last trade during the regular session (US Eastern time). */
 data class LiveQuote(val price: Double, val asOf: java.time.LocalDateTime)

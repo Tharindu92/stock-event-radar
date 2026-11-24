@@ -76,6 +76,10 @@ class Repository(context: Context) {
             store.portfolioHoldings
         }
         val owned = holdings.mapNotNull { it.symbol }.toSet()
+        // Trading 212 prices (USD listings only), used for the overnight move Nasdaq doesn't show.
+        val t212Prices = holdings
+            .filter { it.t212Ticker.endsWith("_US_EQ") && it.symbol != null && it.currentPrice != null }
+            .associate { it.symbol!! to it.currentPrice!! }
         val untracked = holdings.filter { it.symbol == null && !it.isFund }
         if (untracked.isNotEmpty()) {
             warnings += "Not covered yet (non-US companies): " + untracked.joinToString { it.name }
@@ -111,7 +115,7 @@ class Repository(context: Context) {
                     stats = statsFor(event.symbol, today, warnings),
                     daysUntil = daysUntil,
                     inPortfolio = event.symbol in owned,
-                    earlyMove = closes?.let { earlyMoveFor(event, it) },
+                    earlyMove = closes?.let { earlyMoveFor(event, it, t212Prices[event.symbol]) },
                     runUp = closes?.let { runUpFor(event, it) },
                 )
             }
@@ -228,7 +232,7 @@ class Repository(context: Context) {
     }
 
     /** After-hours / pre-market move, only between the release and the reaction day's close. */
-    private fun earlyMoveFor(e: EarningsEvent, closes: List<DailyClose>): EarlyMove? {
+    private fun earlyMoveFor(e: EarningsEvent, closes: List<DailyClose>, t212Price: Double?): EarlyMove? {
         val now = ZonedDateTime.now(NEW_YORK).toLocalDateTime()
         val start = if (e.timing == Timing.AFTER_CLOSE) e.date.atTime(16, 0) else e.date.atTime(4, 0)
         if (now.isBefore(start) || !now.isBefore(e.reactionDay.atTime(16, 0))) return null
@@ -241,7 +245,10 @@ class Repository(context: Context) {
                     null
                 }
             }
-            MoveCalculator.earlyMove(e, quotes, closes).also {
+            val overnight = MoveCalculator.overnightQuote(
+                t212Price, now, closes.lastOrNull { it.date < e.reactionDay }?.close, quotes.maxByOrNull { it.asOf },
+            )
+            MoveCalculator.earlyMove(e, quotes + listOfNotNull(overnight), closes).also {
                 android.util.Log.i(
                     "EventRadar",
                     "Early move ${e.symbol}: quotes=$quotes lastClose=${closes.lastOrNull()} -> $it",

@@ -12,6 +12,8 @@ data class Holding(
     val symbol: String?,
     val name: String,
     val isin: String = "",
+    /** Trading 212's current price in the instrument's currency (USD for "_US_EQ"). Not saved. */
+    val currentPrice: Double? = null,
 ) {
     /** ETFs and other funds (Irish/Luxembourg ISINs or fund names) never report earnings. */
     val isFund: Boolean
@@ -49,13 +51,15 @@ class Trading212Api(
         val body = Http.get("$baseUrl/api/v0/equity/positions", mapOf("Authorization" to authHeader()))
         val array = JSONArray(body)
         return (0 until array.length()).mapNotNull { i ->
-            val instrument = array.optJSONObject(i)?.optJSONObject("instrument") ?: return@mapNotNull null
+            val position = array.optJSONObject(i) ?: return@mapNotNull null
+            val instrument = position.optJSONObject("instrument") ?: return@mapNotNull null
             val ticker = instrument.optString("ticker")
             Holding(
                 t212Ticker = ticker,
                 symbol = usSymbolFromT212(ticker),
                 name = instrument.optString("name", ticker),
                 isin = instrument.optString("isin"),
+                currentPrice = position.optDouble("currentPrice").takeIf { !it.isNaN() && it > 0 },
             )
         }
     }
