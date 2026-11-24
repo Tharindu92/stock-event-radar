@@ -55,7 +55,7 @@ import com.eventradar.data.T212Settings
 fun UpcomingScreen(state: UiState, modifier: Modifier = Modifier) {
     var selected by remember { mutableStateOf<RadarItem?>(null) }
     var showScorecard by remember { mutableStateOf(false) }
-    selected?.let { HistorySheet(it, state.predictionFor(it), onDismiss = { selected = null }) }
+    selected?.let { HistorySheet(it, state.predictionsFor(it), onDismiss = { selected = null }) }
     if (showScorecard) ScorecardSheet(state.predictions, onDismiss = { showScorecard = false })
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -92,7 +92,7 @@ fun UpcomingScreen(state: UiState, modifier: Modifier = Modifier) {
             }
         }
         items(state.items, key = { it.event.symbol + it.event.date }) { item ->
-            EventCard(item, state.predictionFor(item), onClick = { selected = item })
+            EventCard(item, state.predictionsFor(item), onClick = { selected = item })
         }
         if (state.warnings.isNotEmpty()) {
             item {
@@ -125,7 +125,7 @@ private val monthFormat = java.time.format.DateTimeFormatter.ofPattern("MMM yyyy
 /** Bottom sheet with one stock's past earnings reactions as a table. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun HistorySheet(item: RadarItem, prediction: Prediction?, onDismiss: () -> Unit) {
+private fun HistorySheet(item: RadarItem, predictions: List<Prediction>, onDismiss: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 32.dp)
@@ -157,7 +157,7 @@ private fun HistorySheet(item: RadarItem, prediction: Prediction?, onDismiss: ()
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 16.dp),
             )
-            prediction?.let { AiGuessSection(it) }
+            predictions.forEach { AiGuessSection(it) }
         }
     }
 }
@@ -226,7 +226,7 @@ private fun SummaryCell(label: String, value: String, modifier: Modifier) {
 }
 
 @Composable
-private fun EventCard(item: RadarItem, prediction: Prediction?, onClick: () -> Unit) {
+private fun EventCard(item: RadarItem, predictions: List<Prediction>, onClick: () -> Unit) {
     val e = item.event
     val urgent = item.daysUntil <= 2
     Card(
@@ -290,7 +290,7 @@ private fun EventCard(item: RadarItem, prediction: Prediction?, onClick: () -> U
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            prediction?.let { AiGuessLine(it) }
+            predictions.forEach { AiGuessLine(it) }
         }
     }
 }

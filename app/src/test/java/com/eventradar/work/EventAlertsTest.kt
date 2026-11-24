@@ -85,6 +85,26 @@ class EventAlertsTest {
     }
 
     @Test
+    fun earlyAndUpdatedGuessAlertsAndOneResult() {
+        val early = dellGuess.copy(up = false, early = true)
+        val a = EventAlerts.due(listOf(dellItem), listOf(early), emptySet(), t("2026-11-18T10:00")).single()
+        assertEquals("ai|DELL|2026-11-24|early", a.key)
+        assertTrue(a.title, a.title.startsWith("🤖 Early AI guess for DELL: ▼ Down"))
+
+        val final = dellGuess // ▲ 55%
+        val b = EventAlerts.due(listOf(dellItem), listOf(early, final), setOf(a.key), t("2026-11-23T10:00")).single()
+        assertEquals("ai|DELL|2026-11-24", b.key)
+        assertEquals("🤖 Updated AI guess for DELL: ▲ Up · 55% (was ▼ 55%)", b.title)
+
+        // both scored: one result notification about the final guess, mentioning the early one
+        val scored = listOf(early.copy(actualPct = -8.0), final.copy(actualPct = -8.0))
+        val r = EventAlerts.due(emptyList(), scored, emptySet(), t("2026-11-25T16:40")).single()
+        assertEquals("result|DELL|2026-11-24", r.key)
+        assertEquals("✗ DELL closed -8.0%: AI guess wrong", r.title)
+        assertTrue(r.text, r.text.contains("Early guess ▼ 55% ✓") && r.text.contains("1 of 2 right"))
+    }
+
+    @Test
     fun pruneDropsOldKeys() {
         val keys = setOf("ai|DELL|2026-11-24", "result|SYM|2026-10-01")
         assertEquals(setOf("ai|DELL|2026-11-24"), EventAlerts.prune(keys, d("2026-11-25")))

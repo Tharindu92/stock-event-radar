@@ -29,11 +29,11 @@ private val SHORT = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
 
 private fun dirText(up: Boolean) = if (up) "▲ Up" else "▼ Down"
 
-/** One line on an event card, e.g. "🤖 AI guess: ▲ Up · 60%". */
+/** One line on an event card, e.g. "🤖 AI guess: ▲ Up · 60%" or "🤖 Early guess: ▼ Down · 55%". */
 @Composable
 fun AiGuessLine(p: Prediction) {
     Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("🤖 AI guess: ", style = MaterialTheme.typography.bodyMedium)
+        Text(if (p.early) "🤖 Early guess: " else "🤖 AI guess: ", style = MaterialTheme.typography.bodyMedium)
         Text(
             "${dirText(p.up)} · ${p.confidence}%",
             style = MaterialTheme.typography.bodyMedium,
@@ -54,7 +54,12 @@ fun AiGuessLine(p: Prediction) {
 @Composable
 fun AiGuessSection(p: Prediction) {
     Column(Modifier.fillMaxWidth().padding(top = 20.dp)) {
-        Text("🤖 AI guess (experiment)", style = MaterialTheme.typography.titleMedium)
+        val made = java.time.Instant.ofEpochMilli(p.createdAtMillis).atZone(java.time.ZoneId.systemDefault())
+            .format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH))
+        Text(
+            (if (p.early) "🤖 Early AI guess" else "🤖 AI guess") + " (experiment, made $made)",
+            style = MaterialTheme.typography.titleMedium,
+        )
         Text(
             "${dirText(p.up)} · ${p.confidence}% confidence",
             style = MaterialTheme.typography.titleSmall,
@@ -142,7 +147,10 @@ fun ScorecardSheet(predictions: List<Prediction>, onDismiss: () -> Unit) {
             predictions.sortedByDescending { it.reportDate }.forEach { p ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(p.symbol, Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                    Text(p.reportDate.format(SHORT), Modifier.weight(1.3f), style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        p.reportDate.format(SHORT) + if (p.early) " · early" else "",
+                        Modifier.weight(1.3f), style = MaterialTheme.typography.bodySmall,
+                    )
                     Text(
                         "${if (p.up) "▲" else "▼"} ${p.confidence}%", Modifier.weight(1.2f),
                         color = if (p.up) UP_COLOR else DOWN_COLOR, textAlign = TextAlign.End,

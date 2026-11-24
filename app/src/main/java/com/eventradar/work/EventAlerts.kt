@@ -39,13 +39,21 @@ object EventAlerts {
         // 1. New AI guess, only while it is still a forecast (before the numbers are out).
         for (p in predictions) {
             if (p.resolved || !nowNy.isBefore(publishTimeNy(p.reportDate, p.timing))) continue
-            val typical = byKey[p.key]?.stats?.let { " Typical move ±%.1f%%.".format(it.avgMovePct) } ?: ""
+            val typical = byKey[p.eventKey]?.stats?.let { " Typical move ±%.1f%%.".format(it.avgMovePct) } ?: ""
+            val earlier = if (p.early) null else predictions.firstOrNull { it.early && it.eventKey == p.eventKey }
+            val title = when {
+                p.early -> "🤖 Early AI guess for ${p.symbol}: ${dir(p.up)} · ${p.confidence}%"
+                earlier != null -> "🤖 Updated AI guess for ${p.symbol}: ${dir(p.up)} · ${p.confidence}%" +
+                    " (was ${if (earlier.up) "▲" else "▼"} ${earlier.confidence}%)"
+                else -> "🤖 AI guess for ${p.symbol}: ${dir(p.up)} · ${p.confidence}%"
+            }
             alerts += Alert(
                 key = "ai|${p.key}",
-                title = "🤖 AI guess for ${p.symbol}: ${dir(p.up)} · ${p.confidence}%",
+                title = title,
                 text = "Reports ${p.reportDate.format(day)} ${timingText(p.timing)}" +
                     (MarketTime.releaseText(p.reportDate, p.timing, zone)?.let { " ($it your time)" } ?: "") +
-                    ".$typical Experimental guess, not advice.",
+                    ".$typical" + (if (p.early) " An updated guess follows the day before." else "") +
+                    " Experimental guess, not advice.",
             )
         }
 
@@ -71,7 +79,7 @@ object EventAlerts {
             val m = item.earlyMove ?: continue
             val e = item.event
             val session = if (m.preMarket) "pre-market" else "after-hours"
-            val guess = predictions.firstOrNull { it.key == "${e.symbol}|${e.date}" }
+            val guess = predictions.filter { it.eventKey == "${e.symbol}|${e.date}" }.minByOrNull { it.early }
                 ?.let { " AI guessed ${dir(it.up)}." } ?: ""
             alerts += Alert(
                 key = "early|${e.symbol}|${e.date}|$session",
@@ -82,15 +90,19 @@ object EventAlerts {
         }
 
         // 4. Result, for guesses scored in the last few days (not old history).
+        // One notification per report, even when it had an early and a final guess.
         val scored = predictions.filter { it.resolved }
-        for (p in scored) {
+        val right = scored.count { it.correct == true }
+        for ((eventKey, guesses) in scored.groupBy { it.eventKey }) {
+            val p = guesses.minBy { it.early } // the final guess if there is one
             if (p.reactionDay.isBefore(nowNy.toLocalDate().minusDays(3))) continue
-            val right = scored.count { it.correct == true }
+            val early = guesses.firstOrNull { it.early && it !== p }
+                ?.let { " Early guess ${if (it.up) "▲" else "▼"} ${it.confidence}% ${if (it.correct == true) "✓" else "✗"}." } ?: ""
             alerts += Alert(
-                key = "result|${p.key}",
+                key = "result|$eventKey",
                 title = "${if (p.correct == true) "✓" else "✗"} ${p.symbol} closed %+.1f%%: AI guess %s"
                     .format(p.actualPct, if (p.correct == true) "right" else "wrong"),
-                text = "AI guessed ${dir(p.up)} · ${p.confidence}%. Track record: $right of ${scored.size} right.",
+                text = "AI guessed ${dir(p.up)} · ${p.confidence}%.$early Track record: $right of ${scored.size} right.",
             )
         }
         return alerts.filter { it.key !in already }

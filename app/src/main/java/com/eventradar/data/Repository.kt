@@ -20,6 +20,9 @@ class Repository(context: Context) {
 
         /** Watch the run-up for reports up to a week away. */
         const val RUN_UP_WINDOW_DAYS = 7
+
+        /** The early AI guess is made this many days (or fewer, but at least 2) before the report. */
+        const val EARLY_GUESS_DAYS = 7
     }
 
     /** Pulls Trading 212 holdings (if a key is set) and returns the US symbols. */
@@ -126,8 +129,10 @@ class Repository(context: Context) {
     // ------------------------------------------------------------------ AI predictions
 
     /**
-     * Asks Claude for a guess on each report in the next 2 days that has none yet.
-     * Only before the report is published: a guess made after the numbers are out would be cheating.
+     * Asks Claude for up to two guesses per report: an early one 2–[EARLY_GUESS_DAYS] days ahead
+     * (before a rally can build up), and a final one 0–1 days ahead that sees the early guess,
+     * the run-up and the latest news. Only before the report is published: a guess made after
+     * the numbers are out would be cheating.
      */
     private fun makePredictions(items: List<RadarItem>, warnings: MutableList<String>) {
         val key = store.claudeKey
@@ -135,26 +140,36 @@ class Repository(context: Context) {
         val existing = store.predictions
         val done = existing.map { it.key }.toSet()
         val now = ZonedDateTime.now(NEW_YORK)
-        val due = items.filter { item ->
-            item.daysUntil in 0..2 &&
-                "${item.event.symbol}|${item.event.date}" !in done &&
-                now.isBefore(publishTime(item.event))
+        // (item, early?) pairs
+        val due = items.mapNotNull { item ->
+            val eventKey = "${item.event.symbol}|${item.event.date}"
+            when {
+                !now.isBefore(publishTime(item.event)) || eventKey in done -> null
+                item.daysUntil in 0..1 -> item to false
+                item.daysUntil in 2..EARLY_GUESS_DAYS && "$eventKey|early" !in done -> item to true
+                else -> null
+            }
         }
         if (due.isEmpty()) return
 
         val predictor = ClaudePredictor(key)
         val added = mutableListOf<Prediction>()
-        for (item in due) {
+        for ((item, early) in due) {
             val e = item.event
             try {
                 val headlines = withRetry { NewsApi.headlines(e.name, e.symbol) }
-                val guess = withRetry { predictor.predict(e, item.stats, headlines, existing + added) }
+                val earlier = if (early) null else existing.firstOrNull { it.key == "${e.symbol}|${e.date}|early" }
+                val guess = withRetry {
+                    predictor.predict(e, item.stats, headlines, existing + added, item.runUp, item.daysUntil, earlier)
+                }
                 added += Prediction(
                     symbol = e.symbol, name = e.name, reportDate = e.date, timing = e.timing,
                     reactionDay = e.reactionDay, up = guess.up, confidence = guess.confidence,
                     reasoning = guess.reasoning,
                     headlines = guess.keyHeadlines.ifEmpty { headlines.take(3).map { it.title } },
                     createdAtMillis = System.currentTimeMillis(),
+                    early = early,
+                    runUpPct = item.runUp?.pct,
                 )
             } catch (ex: Exception) {
                 android.util.Log.w("EventRadar", "AI guess for ${e.symbol} failed", ex)

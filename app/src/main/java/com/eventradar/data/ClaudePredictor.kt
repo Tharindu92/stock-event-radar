@@ -26,13 +26,16 @@ class ClaudePredictor(apiKey: String) {
         stats: MoveStats?,
         headlines: List<Headline>,
         trackRecord: List<Prediction>,
+        runUp: RunUp? = null,
+        daysBefore: Int = 1,
+        earlier: Prediction? = null,
     ): AiGuess {
         val params = MessageCreateParams.builder()
             .model(MODEL)
             .maxTokens(8000L)
             .system(SYSTEM_PROMPT)
             .outputConfig(OutputConfig.builder().format(JsonOutputFormat.builder().schema(schema()).build()).build())
-            .addUserMessage(userPrompt(event, stats, headlines, trackRecord))
+            .addUserMessage(userPrompt(event, stats, headlines, trackRecord, runUp, daysBefore, earlier))
             .build()
 
         val response = client.messages().create(params)
@@ -81,17 +84,45 @@ class ClaudePredictor(apiKey: String) {
         stats: MoveStats?,
         headlines: List<Headline>,
         record: List<Prediction>,
+        runUp: RunUp?,
+        daysBefore: Int,
+        earlier: Prediction?,
     ): String = buildString {
         appendLine("Stock: ${e.symbol} (${e.name})")
         appendLine("Earnings report: ${e.date.format(DAY)}, ${e.timing.label}. The market reacts on ${e.reactionDay.format(DAY)}.")
+        if (earlier == null && daysBefore >= 2) {
+            appendLine("This is an EARLY guess, $daysBefore days before the report. You will make an updated guess the day before.")
+        }
         e.epsForecast?.let { appendLine("Analyst consensus EPS: $it") }
         e.marketCap?.let { appendLine("Market cap: $it") }
         appendLine()
 
         appendLine("Past earnings-day price reactions (newest first):")
         if (stats == null || stats.history.isEmpty()) appendLine("- unknown")
-        stats?.history?.forEach { appendLine("- ${it.reportDate.format(MONTH)}: %+.1f%%".format(it.changePct)) }
+        stats?.history?.forEach { m ->
+            val before = m.runUpPct?.let { " (the ${MoveCalculator.RUN_UP_DAYS} trading days before: %+.1f%%)".format(it) } ?: ""
+            appendLine("- ${m.reportDate.format(MONTH)}: %+.1f%%$before".format(m.changePct))
+        }
         appendLine()
+
+        runUp?.let {
+            appendLine(
+                "Price change in the last ${MoveCalculator.RUN_UP_DAYS} trading days (since the ${it.fromDate.format(DAY_SHORT)} close): %+.1f%%"
+                    .format(it.pct) + if (it.live) " (live, market still open)" else ""
+            )
+            appendLine()
+        }
+
+        earlier?.let {
+            val made = java.time.Instant.ofEpochMilli(it.createdAtMillis)
+                .atZone(java.time.ZoneId.of("America/New_York")).format(DAY_SHORT)
+            appendLine(
+                "Your early guess for this report (made $made): " +
+                    "${if (it.up) "UP" else "DOWN"} (${it.confidence}%). Your reasoning then: ${it.reasoning}"
+            )
+            appendLine("Update it with what changed since (news, run-up). Changing your mind is fine.")
+            appendLine()
+        }
 
         appendLine("Headlines from the last 7 days (newest first):")
         if (headlines.isEmpty()) appendLine("- none found")
@@ -109,8 +140,12 @@ class ClaudePredictor(apiKey: String) {
             appendLine("Your track record in this app: $correct of ${resolved.size} correct. Recent guesses:")
             resolved.take(20).forEach { p ->
                 val mark = if (p.correct == true) "correct" else "wrong"
+                val context = listOfNotNull(
+                    "early guess".takeIf { p.early },
+                    p.runUpPct?.let { "run-up before %+.1f%%".format(it) },
+                ).joinToString(", ").let { if (it.isEmpty()) "" else " [$it]" }
                 appendLine(
-                    "- ${p.symbol} ${p.reportDate.format(MONTH)}: guessed ${if (p.up) "UP" else "DOWN"} " +
+                    "- ${p.symbol} ${p.reportDate.format(MONTH)}$context: guessed ${if (p.up) "UP" else "DOWN"} " +
                         "(${p.confidence}%) -> actual %+.1f%% ($mark)".format(p.actualPct)
                 )
             }

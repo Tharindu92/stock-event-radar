@@ -64,6 +64,8 @@ class Store(context: Context) {
                     headlines = (0 until h.length()).map { h.getString(it) },
                     createdAtMillis = o.getLong("createdAt"),
                     actualPct = if (o.has("actualPct")) o.getDouble("actualPct") else null,
+                    early = o.optBoolean("early"),
+                    runUpPct = if (o.has("runUp")) o.getDouble("runUp") else null,
                 )
             }
         }.getOrDefault(emptyList())
@@ -77,6 +79,8 @@ class Store(context: Context) {
                     .put("confidence", p.confidence).put("reasoning", p.reasoning)
                     .put("headlines", JSONArray(p.headlines)).put("createdAt", p.createdAtMillis)
                 p.actualPct?.let { o.put("actualPct", it) }
+                p.runUpPct?.let { o.put("runUp", it) }
+                if (p.early) o.put("early", true)
                 arr.put(o)
             }
             prefs.edit().putString("predictions", arr.toString()).apply()

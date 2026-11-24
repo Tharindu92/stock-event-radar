@@ -96,8 +96,14 @@ data class Prediction(
     val headlines: List<String>,  // the headlines the guess was based on
     val createdAtMillis: Long,
     val actualPct: Double? = null,
+    /** true = the first guess, about a week ahead; false = the guess made the day before (or on the day). */
+    val early: Boolean = false,
+    /** The run-up into the report when the guess was made, so later guesses can learn from it. */
+    val runUpPct: Double? = null,
 ) {
-    val key get() = "$symbol|$reportDate"
+    /** One report can have two guesses: an early one and a final one. */
+    val key get() = if (early) "$eventKey|early" else eventKey
+    val eventKey get() = "$symbol|$reportDate"
     val resolved get() = actualPct != null
     val correct: Boolean? get() = actualPct?.let { (it >= 0) == up }
 }

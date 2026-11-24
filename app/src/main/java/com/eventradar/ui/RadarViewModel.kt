@@ -28,8 +28,10 @@ data class UiState(
     /** Last 4 characters of the saved key, so you can see which key is stored without showing it. */
     val claudeKeyHint: String = "",
 ) {
-    fun predictionFor(item: RadarItem): Prediction? =
-        predictions.firstOrNull { it.symbol == item.event.symbol && it.reportDate == item.event.date }
+    /** The guesses for this report, final first, then the early one. */
+    fun predictionsFor(item: RadarItem): List<Prediction> =
+        predictions.filter { it.symbol == item.event.symbol && it.reportDate == item.event.date }
+            .sortedBy { it.early }
 }
 
 class RadarViewModel(app: Application) : AndroidViewModel(app) {
