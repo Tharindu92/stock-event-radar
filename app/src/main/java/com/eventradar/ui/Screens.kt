@@ -45,6 +45,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.eventradar.data.Prediction
+import com.eventradar.data.MarketTime
 import com.eventradar.data.RadarItem
 import com.eventradar.data.T212Settings
 
@@ -149,8 +150,9 @@ private fun HistorySheet(item: RadarItem, prediction: Prediction?, onDismiss: ()
                 PastMovesTable(s)
             }
             Text(
-                "Next report: ${dayText(item.event.date)}, ${item.event.timing.label}. " +
-                    "Market reacts on ${dayText(item.event.reactionDay)}.",
+                "Next report: ${dayText(item.event.date)}, ${item.event.timing.label}" +
+                    (MarketTime.releaseText(item.event.date, item.event.timing)?.let { " ($it your time)" } ?: "") +
+                    ". Market reacts ${MarketTime.sessionText(item.event.reactionDay)} your time.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 16.dp),
@@ -240,7 +242,10 @@ private fun EventCard(item: RadarItem, prediction: Prediction?, onClick: () -> U
                 style = MaterialTheme.typography.bodyMedium,
             )
             Text(
-                "Market reacts on ${dayText(e.reactionDay)}",
+                "Your time: " + listOfNotNull(
+                    MarketTime.releaseText(e.date, e.timing)?.let { "results $it" },
+                    "market reacts ${MarketTime.sessionText(e.reactionDay)}",
+                ).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -282,9 +287,7 @@ private fun EventCard(item: RadarItem, prediction: Prediction?, onClick: () -> U
     }
 }
 
-private val etFormat = java.time.format.DateTimeFormatter.ofPattern("EEE h:mm a", java.util.Locale.ENGLISH)
-
-/** "⚡ After-hours: +12.2% ($34.89, Mon 7:59 PM ET)" plus a reminder of what gets scored. */
+/** "⚡ After-hours: +12.2% ($34.89, Tue 05:29 your time)" plus a reminder of what gets scored. */
 @Composable
 private fun EarlyMoveLine(m: com.eventradar.data.EarlyMove, reactionDay: java.time.LocalDate) {
     Column(Modifier.padding(top = 6.dp)) {
@@ -300,13 +303,14 @@ private fun EarlyMoveLine(m: com.eventradar.data.EarlyMove, reactionDay: java.ti
                 color = if (m.pct >= 0) UP else DOWN,
             )
             Text(
-                "  (\$%.2f, %s ET)".format(m.price, m.asOf.format(etFormat)),
+                "  (\$%.2f, %s your time)".format(m.price, MarketTime.local(m.asOf)),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         Text(
-            "Early trading with few trades; it often changes. The real move is the close on ${dayText(reactionDay)}.",
+            "Early trading with few trades; it often changes. The real move is the close at " +
+                "${MarketTime.local(reactionDay.atTime(16, 0))} your time.",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

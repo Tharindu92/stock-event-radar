@@ -1,5 +1,6 @@
 package com.eventradar.work
 
+import com.eventradar.data.MarketTime
 import com.eventradar.data.Prediction
 import com.eventradar.data.RadarItem
 import com.eventradar.data.Timing
@@ -18,7 +19,6 @@ data class Alert(val key: String, val title: String, val text: String)
  */
 object EventAlerts {
     private val day = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)
-    private val time = DateTimeFormatter.ofPattern("EEE h:mm a", Locale.ENGLISH)
 
     private fun dir(up: Boolean) = if (up) "▲ Up" else "▼ Down"
 
@@ -28,6 +28,7 @@ object EventAlerts {
         predictions: List<Prediction>,
         already: Set<String>,
         nowNy: LocalDateTime,
+        zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
     ): List<Alert> {
         val alerts = mutableListOf<Alert>()
         val byKey = items.associateBy { "${it.event.symbol}|${it.event.date}" }
@@ -39,7 +40,9 @@ object EventAlerts {
             alerts += Alert(
                 key = "ai|${p.key}",
                 title = "🤖 AI guess for ${p.symbol}: ${dir(p.up)} · ${p.confidence}%",
-                text = "Reports ${p.reportDate.format(day)} ${timingText(p.timing)}.$typical Experimental guess, not advice.",
+                text = "Reports ${p.reportDate.format(day)} ${timingText(p.timing)}" +
+                    (MarketTime.releaseText(p.reportDate, p.timing, zone)?.let { " ($it your time)" } ?: "") +
+                    ".$typical Experimental guess, not advice.",
             )
         }
 
@@ -53,8 +56,8 @@ object EventAlerts {
             alerts += Alert(
                 key = "early|${e.symbol}|${e.date}|$session",
                 title = "⚡ ${e.symbol} $session %+.1f%%".format(m.pct),
-                text = "\$%.2f at %s ET.%s Few trades so far; the real move is the close on %s."
-                    .format(m.price, m.asOf.format(time), guess, e.reactionDay.format(day)),
+                text = "\$%.2f at %s your time.%s Few trades so far; the real move is the close at %s your time."
+                    .format(m.price, MarketTime.local(m.asOf, zone), guess, MarketTime.local(e.reactionDay.atTime(16, 0), zone)),
             )
         }
 

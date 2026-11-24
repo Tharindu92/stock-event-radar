@@ -25,5 +25,6 @@ fun whenText(item: RadarItem): String {
         Timing.AFTER_CLOSE -> "after close"
         Timing.UNKNOWN -> ""
     }
-    return listOf(relativeDay(item.daysUntil), timing).filter { it.isNotEmpty() }.joinToString(" ")
+    val local = com.eventradar.data.MarketTime.releaseText(item.event.date, item.event.timing)?.let { "($it)" } ?: ""
+    return listOf(relativeDay(item.daysUntil), timing, local).filter { it.isNotEmpty() }.joinToString(" ")
 }
