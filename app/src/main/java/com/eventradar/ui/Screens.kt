@@ -244,6 +244,7 @@ private fun EventCard(item: RadarItem, prediction: Prediction?, onClick: () -> U
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            item.earlyMove?.let { EarlyMoveLine(it, e.reactionDay) }
             Spacer(Modifier.padding(top = 6.dp))
             val s = item.stats
             if (s != null) {
@@ -278,6 +279,37 @@ private fun EventCard(item: RadarItem, prediction: Prediction?, onClick: () -> U
             }
             prediction?.let { AiGuessLine(it) }
         }
+    }
+}
+
+private val etFormat = java.time.format.DateTimeFormatter.ofPattern("EEE h:mm a", java.util.Locale.ENGLISH)
+
+/** "⚡ After-hours: +12.2% ($34.89, Mon 7:59 PM ET)" plus a reminder of what gets scored. */
+@Composable
+private fun EarlyMoveLine(m: com.eventradar.data.EarlyMove, reactionDay: java.time.LocalDate) {
+    Column(Modifier.padding(top = 6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                if (m.preMarket) "⚡ Pre-market: " else "⚡ After-hours: ",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Text(
+                "%+.1f%%".format(m.pct),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = if (m.pct >= 0) UP else DOWN,
+            )
+            Text(
+                "  (\$%.2f, %s ET)".format(m.price, m.asOf.format(etFormat)),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Text(
+            "Early trading with few trades; it often changes. The real move is the close on ${dayText(reactionDay)}.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

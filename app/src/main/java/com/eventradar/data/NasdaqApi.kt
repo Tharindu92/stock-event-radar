@@ -4,6 +4,8 @@ import org.json.JSONObject
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
+data class ExtendedQuote(val price: Double, val preMarket: Boolean, val asOf: java.time.LocalDateTime)
+
 /** Free, key-less Nasdaq endpoints for the US earnings calendar and past report dates. */
 object NasdaqApi {
     private val reportedFormat = DateTimeFormatter.ofPattern("M/d/yyyy")
@@ -45,6 +47,39 @@ object NasdaqApi {
             val close = row.optString("close").replace("$", "").replace(",", "").toDoubleOrNull()
             if (date == null || close == null || close <= 0) null else DailyClose(date, close)
         }.sortedBy { it.date }
+    }
+
+    /** Last after-hours ([preMarket] = false) or pre-market trade for [symbol], or null if none. */
+    fun extendedQuote(symbol: String, preMarket: Boolean): ExtendedQuote? {
+        val type = if (preMarket) "pre" else "post"
+        return parseExtended(
+            Http.get("https://api.nasdaq.com/api/quote/$symbol/extended-trading?markettype=$type&assetclass=stocks"),
+            preMarket,
+        )
+    }
+
+    private val updatedRegex = Regex("([A-Z][a-z]{2} \\d{1,2}, \\d{4}) (\\d{1,2}:\\d{2} [AP]M)")
+    private val updatedDate = DateTimeFormatter.ofPattern("MMM d, yyyy", java.util.Locale.ENGLISH)
+    private val updatedTime = DateTimeFormatter.ofPattern("hh:mm a", java.util.Locale.ENGLISH)
+
+    /**
+     * Uses only the trade price and time. Nasdaq's own "+x%" is ignored because its
+     * reference close can be days old.
+     */
+    fun parseExtended(json: String, preMarket: Boolean): ExtendedQuote? {
+        val data = JSONObject(json).optJSONObject("data") ?: return null
+        val consolidated = data.optJSONObject("infoTable")?.optJSONArray("rows")
+            ?.optJSONObject(0)?.optString("consolidated") ?: return null
+        val price = consolidated.trim().substringBefore(" ").replace("$", "").replace(",", "")
+            .toDoubleOrNull() ?: return null
+        val updated = data.optJSONArray("lastUpdateInfo")?.optString(0)
+            ?.let { updatedRegex.find(it) } ?: return null
+        val day = LocalDate.parse(updated.groupValues[1], updatedDate)
+        val lastTrade = data.optJSONObject("tradeDetailTable")?.optJSONArray("rows")
+            ?.optJSONObject(0)?.optString("time")
+            ?.let { runCatching { java.time.LocalTime.parse(it) }.getOrNull() }
+        val time = lastTrade ?: java.time.LocalTime.parse(updated.groupValues[2].padStart(8, '0'), updatedTime)
+        return ExtendedQuote(price, preMarket, day.atTime(time))
     }
 
     /** Dates of the last (up to 4) earnings reports for [symbol]. */

@@ -44,4 +44,20 @@ object MoveCalculator {
     }
 
     private fun change(from: Double, to: Double) = (to / from - 1.0) * 100.0
+
+    /**
+     * The early (extended-trading) reaction to a report: the latest after-hours or pre-market trade
+     * between the release and the reaction day's open, compared with the last regular close before
+     * the reaction day. Times are US Eastern.
+     */
+    fun earlyMove(e: EarningsEvent, quotes: List<ExtendedQuote>, closes: List<DailyClose>): EarlyMove? {
+        val start = if (e.timing == Timing.AFTER_CLOSE) e.date.atTime(16, 0) else e.date.atTime(4, 0)
+        val end = e.reactionDay.atTime(9, 30)
+        val q = quotes.filter { !it.asOf.isBefore(start) && !it.asOf.isAfter(end) }
+            .maxByOrNull { it.asOf } ?: return null
+        val base = closes.lastOrNull { it.date < e.reactionDay } ?: return null
+        // For an after-close report the base must be that day's close; Nasdaq can lag right after 16:00.
+        if (e.timing == Timing.AFTER_CLOSE && base.date != e.date) return null
+        return EarlyMove((q.price / base.close - 1) * 100, q.price, q.preMarket, q.asOf)
+    }
 }

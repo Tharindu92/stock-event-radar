@@ -50,6 +50,16 @@ data class RadarItem(
     val stats: MoveStats?,
     val daysUntil: Int,
     val inPortfolio: Boolean,
+    /** After-hours / pre-market move once the report is out, before regular trading reacts. */
+    val earlyMove: EarlyMove? = null,
+)
+
+/** A price from extended trading (US time), compared with the last regular close before the reaction day. */
+data class EarlyMove(
+    val pct: Double,
+    val price: Double,
+    val preMarket: Boolean,
+    val asOf: java.time.LocalDateTime,
 )
 
 /**

@@ -81,11 +81,13 @@ class Repository(context: Context) {
         }
 
         val events = mutableListOf<EarningsEvent>()
-        for (offset in 0..daysAhead) {
+        // Start a few days back so a report from last night stays visible on its reaction day.
+        for (offset in -3..daysAhead) {
             val day = today.plusDays(offset.toLong())
             if (day.dayOfWeek == DayOfWeek.SATURDAY || day.dayOfWeek == DayOfWeek.SUNDAY) continue
             try {
-                events += NasdaqApi.earningsOn(day).filter { it.symbol in watched }
+                events += NasdaqApi.earningsOn(day)
+                    .filter { it.symbol in watched && !it.reactionDay.isBefore(today) }
             } catch (e: Exception) {
                 warnings += "Calendar for $day failed: ${e.message}"
             }
@@ -100,6 +102,7 @@ class Repository(context: Context) {
                     stats = statsFor(event.symbol, today, warnings),
                     daysUntil = ChronoUnit.DAYS.between(today, event.date).toInt(),
                     inPortfolio = event.symbol in owned,
+                    earlyMove = earlyMoveFor(event),
                 )
             }
 
@@ -182,6 +185,33 @@ class Repository(context: Context) {
             }
         }
         if (changed) store.predictions = updated
+    }
+
+    /** After-hours / pre-market move, only between the release and the reaction day's close. */
+    private fun earlyMoveFor(e: EarningsEvent): EarlyMove? {
+        val now = ZonedDateTime.now(NEW_YORK).toLocalDateTime()
+        val start = if (e.timing == Timing.AFTER_CLOSE) e.date.atTime(16, 0) else e.date.atTime(4, 0)
+        if (now.isBefore(start) || !now.isBefore(e.reactionDay.atTime(16, 0))) return null
+        return try {
+            val quotes = listOf(true, false).mapNotNull { pre ->
+                try {
+                    NasdaqApi.extendedQuote(e.symbol, pre)
+                } catch (ex: Exception) {
+                    android.util.Log.w("EventRadar", "Extended quote ${e.symbol} pre=$pre failed", ex)
+                    null
+                }
+            }
+            val closes = NasdaqApi.dailyCloses(e.symbol, years = 1)
+            MoveCalculator.earlyMove(e, quotes, closes).also {
+                android.util.Log.i(
+                    "EventRadar",
+                    "Early move ${e.symbol}: quotes=$quotes lastClose=${closes.lastOrNull()} -> $it",
+                )
+            }
+        } catch (ex: Exception) {
+            android.util.Log.w("EventRadar", "Early move for ${e.symbol} failed", ex)
+            null
+        }
     }
 
     /** When the numbers become public (US time). */

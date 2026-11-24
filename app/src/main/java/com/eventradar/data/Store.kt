@@ -166,6 +166,10 @@ class Store(context: Context) {
                 .put("timing", e.timing.name).put("eps", e.epsForecast ?: "").put("cap", e.marketCap ?: "")
                 .put("days", item.daysUntil).put("owned", item.inPortfolio)
             item.stats?.let { statsToJson(it, o) }
+            item.earlyMove?.let {
+                o.put("em_pct", it.pct).put("em_price", it.price).put("em_pre", it.preMarket)
+                    .put("em_at", it.asOf.toString())
+            }
             arr.put(o)
         }
         return arr.toString()
@@ -187,6 +191,10 @@ class Store(context: Context) {
                 stats = if (o.has("avg")) statsFromJson(o) else null,
                 daysUntil = o.getInt("days"),
                 inPortfolio = o.getBoolean("owned"),
+                earlyMove = if (o.has("em_pct")) EarlyMove(
+                    o.getDouble("em_pct"), o.getDouble("em_price"), o.getBoolean("em_pre"),
+                    java.time.LocalDateTime.parse(o.getString("em_at")),
+                ) else null,
             )
         }
     }

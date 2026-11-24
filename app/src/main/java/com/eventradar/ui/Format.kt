@@ -13,6 +13,8 @@ fun dayText(date: LocalDate): String = date.format(dayFormat)
 fun relativeDay(days: Int): String = when (days) {
     0 -> "today"
     1 -> "tomorrow"
+    -1 -> "yesterday"
+    in Int.MIN_VALUE..-2 -> "${-days} days ago"
     else -> "in $days days"
 }
 
