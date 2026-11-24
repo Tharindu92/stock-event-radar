@@ -108,14 +108,14 @@ private fun moveColor(pct: Double?): Color = when {
 
 private val UP = Color(0xFF2E9E5B)
 private val DOWN = Color(0xFFE5484D)
-private val monthFormat = java.time.format.DateTimeFormatter.ofPattern("MMM yy", java.util.Locale.ENGLISH)
+private val monthFormat = java.time.format.DateTimeFormatter.ofPattern("MMM yyyy", java.util.Locale.ENGLISH)
 
 /** "Sep 26 ▲ +15.8%" chips for each past report, newest first. */
 @Composable
 private fun PastMoves(stats: com.eventradar.data.MoveStats) {
     if (stats.history.isEmpty()) return
     Text(
-        "Past reactions: ${stats.ups} up · ${stats.downs} down",
+        "After past reports (history, not a forecast): ${stats.ups} up · ${stats.downs} down",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(top = 6.dp),
