@@ -39,9 +39,14 @@ class RadarViewModel(app: Application) : AndroidViewModel(app) {
     )
     val state: StateFlow<UiState> = _state
 
-    init {
-        // Refresh on open if the data is older than 6 hours.
-        if (System.currentTimeMillis() - store.lastRefreshMillis > 6 * 3600_000L) refresh()
+    /**
+     * Called whenever the app comes to the foreground. Refreshes when the data is older than
+     * 1 hour, or when saved cards come from an older app version without per-report history.
+     */
+    fun refreshIfStale() {
+        val old = System.currentTimeMillis() - store.lastRefreshMillis > 3600_000L
+        val missingHistory = _state.value.items.any { it.stats != null && it.stats.history.isEmpty() }
+        if (old || missingHistory) refresh()
     }
 
     fun refresh(notify: Boolean = false) {
