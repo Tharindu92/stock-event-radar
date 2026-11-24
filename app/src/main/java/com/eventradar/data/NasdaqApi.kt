@@ -27,6 +27,26 @@ object NasdaqApi {
         }
     }
 
+    /** Daily closing prices for [symbol] over the last [years] years, oldest first. */
+    fun dailyCloses(symbol: String, years: Long = 2): List<DailyClose> {
+        val to = LocalDate.now()
+        val from = to.minusYears(years)
+        val root = JSONObject(
+            Http.get(
+                "https://api.nasdaq.com/api/quote/$symbol/historical" +
+                    "?assetclass=stocks&fromdate=$from&todate=$to&limit=9999"
+            )
+        )
+        val rows = root.optJSONObject("data")?.optJSONObject("tradesTable")?.optJSONArray("rows")
+            ?: return emptyList()
+        return (0 until rows.length()).mapNotNull { i ->
+            val row = rows.optJSONObject(i) ?: return@mapNotNull null
+            val date = runCatching { LocalDate.parse(row.optString("date"), reportedFormat) }.getOrNull()
+            val close = row.optString("close").replace("$", "").replace(",", "").toDoubleOrNull()
+            if (date == null || close == null || close <= 0) null else DailyClose(date, close)
+        }.sortedBy { it.date }
+    }
+
     /** Dates of the last (up to 4) earnings reports for [symbol]. */
     fun pastReportDates(symbol: String): List<LocalDate> {
         val root = JSONObject(Http.get("https://api.nasdaq.com/api/company/$symbol/earnings-surprise"))

@@ -100,6 +100,8 @@ class Repository(context: Context) {
 
         store.lastItems = items
         store.lastRefreshMillis = System.currentTimeMillis()
+        warnings.forEach { android.util.Log.w("EventRadar", it) }
+        android.util.Log.i("EventRadar", "refresh: ${items.size} events, ${items.count { it.stats != null }} with history")
         RefreshResult(items, warnings)
     }
 
@@ -107,7 +109,10 @@ class Repository(context: Context) {
         store.cachedStats(symbol, today)?.let { return it }
         return try {
             val reports = NasdaqApi.pastReportDates(symbol)
-            val closes = YahooApi.dailyCloses(symbol)
+            // Nasdaq first (reliable); Yahoo only as a fallback because it often answers 429.
+            val closes = runCatching { NasdaqApi.dailyCloses(symbol) }.getOrNull()
+                ?.takeIf { it.size > 50 }
+                ?: YahooApi.dailyCloses(symbol)
             MoveCalculator.stats(closes, reports)?.also { store.saveStats(symbol, it, today) }
         } catch (e: Exception) {
             warnings += "No move history for $symbol (${e.message})."
