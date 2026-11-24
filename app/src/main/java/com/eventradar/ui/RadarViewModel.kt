@@ -25,6 +25,8 @@ data class UiState(
     val message: String? = null,
     val predictions: List<Prediction> = emptyList(),
     val claudeConfigured: Boolean = false,
+    /** Last 4 characters of the saved key, so you can see which key is stored without showing it. */
+    val claudeKeyHint: String = "",
 ) {
     fun predictionFor(item: RadarItem): Prediction? =
         predictions.firstOrNull { it.symbol == item.event.symbol && it.reportDate == item.event.date }
@@ -43,6 +45,7 @@ class RadarViewModel(app: Application) : AndroidViewModel(app) {
             t212 = store.t212,
             predictions = store.predictions,
             claudeConfigured = store.claudeKey.isNotBlank(),
+            claudeKeyHint = store.claudeKey.takeLast(4),
         )
     )
     val state: StateFlow<UiState> = _state
@@ -123,10 +126,11 @@ class RadarViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun saveClaudeKey(key: String) {
-        store.claudeKey = key
+        store.claudeKey = key.trim()
         _state.update {
             it.copy(
                 claudeConfigured = store.claudeKey.isNotBlank(),
+                claudeKeyHint = store.claudeKey.takeLast(4),
                 message = if (key.isBlank()) "AI predictions off" else "Saved. Guesses are made for reports in the next 2 days.",
             )
         }

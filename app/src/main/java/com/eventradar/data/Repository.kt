@@ -137,8 +137,8 @@ class Repository(context: Context) {
         for (item in due) {
             val e = item.event
             try {
-                val headlines = NewsApi.headlines(e.name, e.symbol)
-                val guess = predictor.predict(e, item.stats, headlines, existing + added)
+                val headlines = withRetry { NewsApi.headlines(e.name, e.symbol) }
+                val guess = withRetry { predictor.predict(e, item.stats, headlines, existing + added) }
                 added += Prediction(
                     symbol = e.symbol, name = e.name, reportDate = e.date, timing = e.timing,
                     reactionDay = e.reactionDay, up = guess.up, confidence = guess.confidence,
@@ -147,10 +147,21 @@ class Repository(context: Context) {
                     createdAtMillis = System.currentTimeMillis(),
                 )
             } catch (ex: Exception) {
-                warnings += "AI guess for ${e.symbol} failed: ${ex.message}"
+                android.util.Log.w("EventRadar", "AI guess for ${e.symbol} failed", ex)
+                val cause = generateSequence<Throwable>(ex) { it.cause }.last()
+                warnings += "AI guess for ${e.symbol} failed: ${ex.javaClass.simpleName}: ${ex.message}" +
+                    if (cause !== ex) " (cause: ${cause.javaClass.simpleName}: ${cause.message})" else ""
             }
         }
         if (added.isNotEmpty()) store.predictions = existing + added
+    }
+
+    /** Mobile networks drop requests now and then: try once more after a short pause. */
+    private fun <T> withRetry(block: () -> T): T = try {
+        block()
+    } catch (e: Exception) {
+        Thread.sleep(3000)
+        block()
     }
 
     /** Fills in the real reaction-day move for guesses whose reaction day has closed. */

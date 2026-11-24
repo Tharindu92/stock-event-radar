@@ -410,15 +410,23 @@ fun SettingsScreen(
         Text(
             "For reports in the next 2 days, the app reads recent Google News headlines and asks Claude Haiku " +
                 "for an up/down guess, then scores it against the real move. Needs an Anthropic API key " +
-                "(console.anthropic.com, prepaid credit). Costs roughly 1–2 cents per month. " +
-                "Status: " + if (state.claudeConfigured) "ON" else "OFF",
+                "(console.anthropic.com, prepaid credit). Costs roughly 1–2 cents per month.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            if (state.claudeConfigured) "✓ ON · key saved (ending …${state.claudeKeyHint}). The box below stays empty " +
+                "for safety; only type in it to replace the key."
+            else "OFF · no key saved",
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = if (state.claudeConfigured) Color(0xFF2E9E5B) else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 6.dp),
         )
         var claudeKey by remember { mutableStateOf("") }
         OutlinedTextField(
             value = claudeKey, onValueChange = { claudeKey = it },
-            label = { Text(if (state.claudeConfigured) "Anthropic API key (saved)" else "Anthropic API key") },
+            label = { Text(if (state.claudeConfigured) "Replace key (optional)" else "Anthropic API key") },
             singleLine = true, visualTransformation = PasswordVisualTransformation(),
             modifier = Modifier.fillMaxWidth(),
         )
