@@ -2,7 +2,6 @@ package com.eventradar.data
 
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -103,27 +102,6 @@ class Repository(context: Context) {
         store.lastRefreshMillis = System.currentTimeMillis()
         RefreshResult(items, warnings)
     }
-
-    /**
-     * Earnings-reaction history for every tracked stock (portfolio + watchlist).
-     * Uses the 30-day cache, so only the first load is slow.
-     */
-    suspend fun historyTable(onProgress: (done: Int, total: Int) -> Unit): List<HistoryRow> =
-        withContext(Dispatchers.IO) {
-            val today = marketToday()
-            val names = mutableMapOf<String, String>()
-            val owned = store.portfolioHoldings.mapNotNull { h -> h.symbol?.also { names[it] = h.name } }.toSet()
-            val symbols = (owned + store.watchlist).sorted()
-            val upcoming = store.lastItems.associate { it.event.symbol to it.event.date }
-            val ignored = mutableListOf<String>()
-
-            symbols.mapIndexed { i, symbol ->
-                val cached = store.cachedStats(symbol, today)
-                val stats = cached ?: statsFor(symbol, today, ignored).also { delay(250) } // be gentle with free APIs
-                onProgress(i + 1, symbols.size)
-                HistoryRow(symbol, names[symbol] ?: symbol, stats, symbol in owned, upcoming[symbol])
-            }
-        }
 
     private fun statsFor(symbol: String, today: LocalDate, warnings: MutableList<String>): MoveStats? {
         store.cachedStats(symbol, today)?.let { return it }

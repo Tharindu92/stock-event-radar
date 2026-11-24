@@ -3,7 +3,6 @@ package com.eventradar.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.eventradar.data.HistoryRow
 import com.eventradar.data.Holding
 import com.eventradar.data.RadarItem
 import com.eventradar.data.Repository
@@ -23,8 +22,6 @@ data class UiState(
     val holdings: List<Holding> = emptyList(),
     val t212: T212Settings = T212Settings("", "", false),
     val message: String? = null,
-    val history: List<HistoryRow> = emptyList(),
-    val historyProgress: Pair<Int, Int>? = null, // (done, total) while loading
 )
 
 class RadarViewModel(app: Application) : AndroidViewModel(app) {
@@ -66,23 +63,6 @@ class RadarViewModel(app: Application) : AndroidViewModel(app) {
                 _state.update { it.copy(warnings = listOf("Refresh failed: ${e.message}")) }
             } finally {
                 _state.update { it.copy(loading = false) }
-            }
-        }
-    }
-
-    fun loadHistory() {
-        if (_state.value.historyProgress != null) return
-        _state.update { it.copy(historyProgress = 0 to 0) }
-        viewModelScope.launch {
-            try {
-                val rows = repo.historyTable { done, total ->
-                    _state.update { it.copy(historyProgress = done to total) }
-                }
-                _state.update { it.copy(history = rows) }
-            } catch (e: Exception) {
-                _state.update { it.copy(message = "History failed: ${e.message}") }
-            } finally {
-                _state.update { it.copy(historyProgress = null) }
             }
         }
     }

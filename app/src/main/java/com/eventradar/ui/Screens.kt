@@ -1,8 +1,9 @@
 package com.eventradar.ui
 
 import android.text.format.DateUtils
-import androidx.compose.foundation.background
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -50,6 +51,8 @@ import com.eventradar.data.T212Settings
 
 @Composable
 fun UpcomingScreen(state: UiState, modifier: Modifier = Modifier) {
+    var selected by remember { mutableStateOf<RadarItem?>(null) }
+    selected?.let { HistorySheet(it, onDismiss = { selected = null }) }
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
@@ -59,7 +62,7 @@ fun UpcomingScreen(state: UiState, modifier: Modifier = Modifier) {
             Text(
                 "Earnings reports in the next 2 weeks for your stocks. " +
                     "This shows WHEN a big move is likely, not which direction. " +
-                    "Purple = big typical move. Green/red = past moves up/down.",
+                    "Tap a stock to see how it moved after past reports.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -81,7 +84,9 @@ fun UpcomingScreen(state: UiState, modifier: Modifier = Modifier) {
                 )
             }
         }
-        items(state.items, key = { it.event.symbol + it.event.date }) { EventCard(it) }
+        items(state.items, key = { it.event.symbol + it.event.date }) { item ->
+            EventCard(item, onClick = { selected = item })
+        }
         if (state.warnings.isNotEmpty()) {
             item {
                 Column(Modifier.padding(top = 8.dp)) {
@@ -110,48 +115,97 @@ private val UP = Color(0xFF2E9E5B)
 private val DOWN = Color(0xFFE5484D)
 private val monthFormat = java.time.format.DateTimeFormatter.ofPattern("MMM yyyy", java.util.Locale.ENGLISH)
 
-/** "Sep 26 ▲ +15.8%" chips for each past report, newest first. */
+/** Bottom sheet with one stock's past earnings reactions as a table. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PastMoves(stats: com.eventradar.data.MoveStats) {
-    if (stats.history.isEmpty()) return
-    Text(
-        "After past reports (history, not a forecast): ${stats.ups} up · ${stats.downs} down",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(top = 6.dp),
-    )
-    Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        stats.history.forEach { m ->
-            val up = m.changePct >= 0
-            val color = if (up) UP else DOWN
-            Column(
-                Modifier
-                    .weight(1f)
-                    .background(color.copy(alpha = 0.15f), RoundedCornerShape(8.dp))
-                    .padding(vertical = 6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(
-                    m.reportDate.format(monthFormat),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    (if (up) "▲ +" else "▼ ") + "%.1f%%".format(m.changePct),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = color,
-                    fontWeight = FontWeight.SemiBold,
-                )
+private fun HistorySheet(item: RadarItem, onDismiss: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 32.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(item.event.symbol, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.width(8.dp))
+                Text(item.event.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
             }
+            Text(
+                "Price move after each past earnings report (history, not a forecast)",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
+            )
+
+            val s = item.stats
+            if (s == null || s.history.isEmpty()) {
+                Text("No history available for this stock.")
+                return@Column
+            }
+
+            // header
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                TableHeader("Report", Modifier.weight(1f))
+                TableHeader("Move", Modifier.weight(1f), TextAlign.End)
+                TableHeader("Direction", Modifier.weight(1f), TextAlign.End)
+            }
+            HorizontalDivider()
+            s.history.forEach { m ->
+                val up = m.changePct >= 0
+                val color = if (up) UP else DOWN
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(m.reportDate.format(monthFormat), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        "%+.1f%%".format(m.changePct), Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodyLarge, color = color,
+                        fontWeight = FontWeight.SemiBold, textAlign = TextAlign.End,
+                    )
+                    Text(
+                        if (up) "▲ Up" else "▼ Down", Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodyLarge, color = color, textAlign = TextAlign.End,
+                    )
+                }
+                HorizontalDivider()
+            }
+
+            // summary
+            Row(Modifier.fillMaxWidth().padding(top = 16.dp)) {
+                SummaryCell("Average", "±%.1f%%".format(s.avgMovePct), Modifier.weight(1f))
+                SummaryCell("Biggest", "±%.1f%%".format(s.maxMovePct), Modifier.weight(1f))
+                SummaryCell("Up / Down", "${s.ups} / ${s.downs}", Modifier.weight(1f))
+            }
+            Text(
+                "Next report: ${dayText(item.event.date)}, ${item.event.timing.label}. " +
+                    "Market reacts on ${dayText(item.event.reactionDay)}.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 16.dp),
+            )
         }
     }
 }
 
 @Composable
-private fun EventCard(item: RadarItem) {
+private fun TableHeader(text: String, modifier: Modifier, align: TextAlign = TextAlign.Start) {
+    Text(
+        text, modifier, style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.primary, textAlign = align,
+    )
+}
+
+@Composable
+private fun SummaryCell(label: String, value: String, modifier: Modifier) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+private fun EventCard(item: RadarItem, onClick: () -> Unit) {
     val e = item.event
     val urgent = item.daysUntil <= 2
     Card(
+        onClick = onClick,
         colors = if (urgent) CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
         else CardDefaults.cardColors(),
     ) {
@@ -188,7 +242,14 @@ private fun EventCard(item: RadarItem) {
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                PastMoves(s)
+                if (s.history.isNotEmpty()) {
+                    Text(
+                        "Past reports: ${s.ups} up · ${s.downs} down  ·  Tap for history ›",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
             } else {
                 Text("No move history available", style = MaterialTheme.typography.bodySmall)
             }

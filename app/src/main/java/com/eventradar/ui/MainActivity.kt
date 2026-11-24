@@ -12,7 +12,6 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
@@ -66,7 +65,7 @@ fun RadarTheme(content: @Composable () -> Unit) {
 }
 
 private enum class Tab(val title: String) {
-    UPCOMING("Upcoming"), HISTORY("History"), WATCHLIST("Watchlist"), SETTINGS("Settings")
+    UPCOMING("Upcoming"), WATCHLIST("Watchlist"), SETTINGS("Settings")
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -91,12 +90,10 @@ fun RadarApp(vm: RadarViewModel = viewModel()) {
             TopAppBar(
                 title = { Text("Event Radar") },
                 actions = {
-                    if (state.loading || state.historyProgress != null) {
+                    if (state.loading) {
                         CircularProgressIndicator(Modifier.padding(12.dp))
                     } else {
-                        IconButton(onClick = {
-                            if (Tab.entries[tab] == Tab.HISTORY) vm.loadHistory() else vm.refresh()
-                        }) {
+                        IconButton(onClick = { vm.refresh() }) {
                             Icon(Icons.Default.Refresh, contentDescription = "Refresh")
                         }
                     }
@@ -113,7 +110,6 @@ fun RadarApp(vm: RadarViewModel = viewModel()) {
                             Icon(
                                 when (t) {
                                     Tab.UPCOMING -> Icons.Default.DateRange
-                                    Tab.HISTORY -> Icons.Default.Info
                                     Tab.WATCHLIST -> Icons.Default.List
                                     Tab.SETTINGS -> Icons.Default.Settings
                                 },
@@ -130,7 +126,6 @@ fun RadarApp(vm: RadarViewModel = viewModel()) {
         val modifier = Modifier.padding(padding)
         when (Tab.entries[tab]) {
             Tab.UPCOMING -> UpcomingScreen(state, modifier)
-            Tab.HISTORY -> HistoryScreen(state, vm::loadHistory, modifier)
             Tab.WATCHLIST -> WatchlistScreen(state, vm::addSymbol, vm::removeSymbol, modifier)
             Tab.SETTINGS -> SettingsScreen(
                 state,
