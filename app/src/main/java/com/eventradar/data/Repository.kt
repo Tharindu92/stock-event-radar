@@ -273,8 +273,11 @@ class Repository(context: Context) {
                 ?: YahooApi.dailyCloses(symbol)
             MoveCalculator.stats(closes, reports)?.also { store.saveStats(symbol, it, today) }
         } catch (e: Exception) {
-            warnings += "No move history for $symbol (${e.message})."
-            null
+            // A dropped connection must not wipe the history: fall back to the last saved copy.
+            val old = store.cachedStats(symbol, today, anyAge = true)
+            warnings += if (old != null) "Could not update history for $symbol (${e.message}); showing the saved copy."
+            else "No move history for $symbol (${e.message})."
+            old
         }
     }
 }

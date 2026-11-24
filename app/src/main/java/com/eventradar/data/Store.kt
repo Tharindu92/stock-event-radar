@@ -117,12 +117,16 @@ class Store(context: Context) {
     }
 
     // --- Cached move statistics (recomputed at most every 30 days per symbol) ---
-    fun cachedStats(symbol: String, today: LocalDate): MoveStats? {
+    /**
+     * Fresh cached stats (under 30 days old, current format). With [anyAge] = true it returns
+     * whatever is saved: better than nothing when the download fails.
+     */
+    fun cachedStats(symbol: String, today: LocalDate, anyAge: Boolean = false): MoveStats? {
         val raw = prefs.getString("stats_$symbol", null) ?: return null
         return runCatching {
             val o = JSONObject(raw)
-            if (today.toEpochDay() - o.getLong("day") > 30) return null
-            if (o.optInt("v") < 2) return null // cached before run-ups were stored
+            if (!anyAge && today.toEpochDay() - o.getLong("day") > 30) return null
+            if (!anyAge && o.optInt("v") < 2) return null // cached before run-ups were stored
             statsFromJson(o)
         }.getOrNull()
     }
