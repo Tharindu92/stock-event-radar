@@ -1,0 +1,126 @@
+package com.eventradar.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKey
+import org.json.JSONArray
+import org.json.JSONObject
+import java.time.LocalDate
+
+data class T212Settings(val apiKey: String, val apiSecret: String, val practice: Boolean) {
+    val configured get() = apiKey.isNotBlank()
+}
+
+/** Local persistence: plain prefs for app data, encrypted prefs for the API key. */
+class Store(context: Context) {
+    private val prefs: SharedPreferences =
+        context.getSharedPreferences("radar", Context.MODE_PRIVATE)
+
+    private val secure: SharedPreferences = EncryptedSharedPreferences.create(
+        context,
+        "radar_secure",
+        MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
+        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
+    )
+
+    // --- Trading 212 credentials (encrypted) ---
+    var t212: T212Settings
+        get() = T212Settings(
+            secure.getString("t212_key", "") ?: "",
+            secure.getString("t212_secret", "") ?: "",
+            secure.getBoolean("t212_practice", false),
+        )
+        set(value) {
+            secure.edit()
+                .putString("t212_key", value.apiKey.trim())
+                .putString("t212_secret", value.apiSecret.trim())
+                .putBoolean("t212_practice", value.practice)
+                .apply()
+        }
+
+    // --- Watchlist and portfolio symbols ---
+    var watchlist: Set<String>
+        get() = prefs.getStringSet("watchlist", emptySet())!!.toSortedSet()
+        set(value) = prefs.edit().putStringSet("watchlist", value.toSet()).apply()
+
+    var portfolioHoldings: List<Holding>
+        get() = runCatching {
+            val arr = JSONArray(prefs.getString("holdings", "[]"))
+            (0 until arr.length()).map {
+                val o = arr.getJSONObject(it)
+                Holding(o.getString("t"), o.optString("s").ifBlank { null }, o.optString("n"))
+            }
+        }.getOrDefault(emptyList())
+        set(value) {
+            val arr = JSONArray()
+            value.forEach { arr.put(JSONObject().put("t", it.t212Ticker).put("s", it.symbol ?: "").put("n", it.name)) }
+            prefs.edit().putString("holdings", arr.toString()).apply()
+        }
+
+    // --- Cached move statistics (recomputed at most every 30 days per symbol) ---
+    fun cachedStats(symbol: String, today: LocalDate): MoveStats? {
+        val raw = prefs.getString("stats_$symbol", null) ?: return null
+        return runCatching {
+            val o = JSONObject(raw)
+            if (today.toEpochDay() - o.getLong("day") > 30) return null
+            MoveStats(o.getDouble("avg"), o.getDouble("max"), o.getInt("n"))
+        }.getOrNull()
+    }
+
+    fun saveStats(symbol: String, stats: MoveStats, today: LocalDate) {
+        val o = JSONObject()
+            .put("avg", stats.avgMovePct).put("max", stats.maxMovePct)
+            .put("n", stats.samples).put("day", today.toEpochDay())
+        prefs.edit().putString("stats_$symbol", o.toString()).apply()
+    }
+
+    // --- Last radar result (shown instantly on app start) ---
+    var lastItems: List<RadarItem>
+        get() = runCatching { decodeItems(prefs.getString("last_items", "[]")!!) }.getOrDefault(emptyList())
+        set(value) = prefs.edit().putString("last_items", encodeItems(value)).apply()
+
+    var lastRefreshMillis: Long
+        get() = prefs.getLong("last_refresh", 0L)
+        set(value) = prefs.edit().putLong("last_refresh", value).apply()
+
+    // --- Notification de-duplication ---
+    var notifiedKeys: Set<String>
+        get() = prefs.getStringSet("notified", emptySet())!!.toSet()
+        set(value) = prefs.edit().putStringSet("notified", value.toSet()).apply()
+
+    private fun encodeItems(items: List<RadarItem>): String {
+        val arr = JSONArray()
+        items.forEach { item ->
+            val e = item.event
+            val o = JSONObject()
+                .put("sym", e.symbol).put("name", e.name).put("date", e.date.toString())
+                .put("timing", e.timing.name).put("eps", e.epsForecast ?: "").put("cap", e.marketCap ?: "")
+                .put("days", item.daysUntil).put("owned", item.inPortfolio)
+            item.stats?.let { o.put("avg", it.avgMovePct).put("max", it.maxMovePct).put("n", it.samples) }
+            arr.put(o)
+        }
+        return arr.toString()
+    }
+
+    private fun decodeItems(json: String): List<RadarItem> {
+        val arr = JSONArray(json)
+        return (0 until arr.length()).map {
+            val o = arr.getJSONObject(it)
+            RadarItem(
+                event = EarningsEvent(
+                    symbol = o.getString("sym"),
+                    name = o.getString("name"),
+                    date = LocalDate.parse(o.getString("date")),
+                    timing = Timing.valueOf(o.getString("timing")),
+                    epsForecast = o.optString("eps").ifBlank { null },
+                    marketCap = o.optString("cap").ifBlank { null },
+                ),
+                stats = if (o.has("avg")) MoveStats(o.getDouble("avg"), o.getDouble("max"), o.getInt("n")) else null,
+                daysUntil = o.getInt("days"),
+                inPortfolio = o.getBoolean("owned"),
+            )
+        }
+    }
+}

@@ -1,0 +1,60 @@
+package com.eventradar.data
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+import java.time.LocalDate
+
+class MoveCalculatorTest {
+    private fun d(s: String) = LocalDate.parse(s)
+
+    private val closes = listOf(
+        DailyClose(d("2026-10-26"), 100.0),
+        DailyClose(d("2026-10-27"), 100.0),
+        DailyClose(d("2026-10-28"), 101.0), // report day (after close)
+        DailyClose(d("2026-10-29"), 90.9),  // -10% reaction next day
+        DailyClose(d("2026-10-30"), 91.0),
+    )
+
+    @Test
+    fun picksNextDayReactionForAfterCloseReport() {
+        val moves = MoveCalculator.reactionMovesPct(closes, listOf(d("2026-10-28")))
+        assertEquals(10.0, moves.single(), 0.01)
+    }
+
+    @Test
+    fun picksSameDayReactionForBeforeOpenReport() {
+        val moves = MoveCalculator.reactionMovesPct(closes, listOf(d("2026-10-29")))
+        assertEquals(10.0, moves.single(), 0.01) // 101 -> 90.9
+    }
+
+    @Test
+    fun weekendReportMapsToNextTradingDay() {
+        val c = listOf(
+            DailyClose(d("2026-10-30"), 50.0), // Fri
+            DailyClose(d("2026-11-02"), 55.0), // Mon
+            DailyClose(d("2026-11-03"), 55.0),
+        )
+        val moves = MoveCalculator.reactionMovesPct(c, listOf(d("2026-11-01"))) // Sunday
+        assertEquals(10.0, moves.single(), 0.01)
+    }
+
+    @Test
+    fun statsAverageAndMax() {
+        val stats = MoveCalculator.stats(closes, listOf(d("2026-10-28"), d("2026-10-27")))!!
+        assertEquals(2, stats.samples)
+        assertEquals(10.0, stats.maxMovePct, 0.01)
+        assertEquals((10.0 + 1.0) / 2, stats.avgMovePct, 0.01)
+    }
+
+    @Test
+    fun reportOutsideHistoryIsIgnored() {
+        assertNull(MoveCalculator.stats(closes, listOf(d("2020-01-01"))))
+    }
+
+    @Test
+    fun t212TickerMapping() {
+        assertEquals("AAPL", Trading212Api.usSymbolFromT212("AAPL_US_EQ"))
+        assertNull(Trading212Api.usSymbolFromT212("VODl_EQ"))
+    }
+}
