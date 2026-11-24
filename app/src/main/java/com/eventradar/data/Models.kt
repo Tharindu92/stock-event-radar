@@ -52,6 +52,15 @@ data class RadarItem(
     val inPortfolio: Boolean,
 )
 
+/** One row of the History table. */
+data class HistoryRow(
+    val symbol: String,
+    val name: String,
+    val stats: MoveStats?,
+    val inPortfolio: Boolean,
+    val nextReport: LocalDate?, // set when the stock reports within the radar window
+)
+
 data class RefreshResult(
     val items: List<RadarItem>,
     val warnings: List<String>,
