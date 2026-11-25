@@ -230,18 +230,21 @@ class Repository(context: Context) {
         if (key.isBlank()) return
         val existing = store.predictions
         val due = BackgroundGuesses.pick(
-            everyone, watched, existing.map { it.eventKey }.toSet(), ZonedDateTime.now(NEW_YORK).toLocalDateTime(),
+            everyone, watched, existing.map { it.key }.toSet(), ZonedDateTime.now(NEW_YORK).toLocalDateTime(),
         )
         if (due.isEmpty()) return
         val predictor = ClaudePredictor(key)
         val added = mutableListOf<Prediction>()
-        for (e in due) {
+        for ((e, early) in due) {
             try {
                 val stats = statsFor(e.symbol, today, mutableListOf())
                 val runUp = runUpFor(e, recentCloses(e.symbol))
                 val headlines = withRetry { NewsApi.headlines(e.name, e.symbol) }
                 val daysUntil = ChronoUnit.DAYS.between(today, e.date).toInt()
-                val guess = withRetry { predictor.predict(e, stats, headlines, existing + added, runUp, daysUntil) }
+                val earlier = if (early) null else existing.firstOrNull { it.key == "${e.symbol}|${e.date}|early" }
+                val guess = withRetry {
+                    predictor.predict(e, stats, headlines, existing + added, runUp, daysUntil, earlier)
+                }
                 added += Prediction(
                     symbol = e.symbol, name = e.name, reportDate = e.date, timing = e.timing,
                     reactionDay = e.reactionDay, up = guess.up, confidence = guess.confidence,
@@ -250,6 +253,7 @@ class Repository(context: Context) {
                     createdAtMillis = System.currentTimeMillis(),
                     runUpPct = runUp?.pct,
                     background = true,
+                    early = early,
                 )
             } catch (ex: Exception) {
                 android.util.Log.w("EventRadar", "Background guess for ${e.symbol} failed", ex)

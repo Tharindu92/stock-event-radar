@@ -328,6 +328,12 @@ private fun RunUpLine(r: com.eventradar.data.RunUp) {
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        val (upShare, reports) = com.eventradar.data.BaseRates.afterRunUp(r.pct)
+        Text(
+            "History: after a similar week, %.0f%% of stocks rose after their report (%,d reports)".format(upShare, reports),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         if (kotlin.math.abs(r.pct) >= com.eventradar.work.EventAlerts.RALLY_ALERT_PCT) {
             Text(
                 if (r.pct > 0) "Big rally: good news may already be in the price, so even good results can drop it."
@@ -390,7 +396,9 @@ fun ExploreScreen(state: UiState, onWatch: (String) -> Unit, modifier: Modifier 
             Text(
                 "The largest US companies reporting in the next 7 days that you don't own or watch " +
                     "(up to ${com.eventradar.data.BackgroundGuesses.PER_DAY} per day, worth \$10B+). " +
-                    "For learning how stocks react, not buy suggestions. Tap ＋ Watch to follow one.",
+                    "AI guesses appear about a week ahead and are updated the day before. " +
+                    "For learning how stocks react, not buy suggestions: tested on 61,721 past reports, " +
+                    "up or down was right only ~52% of the time. Tap ＋ Watch to follow one.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -583,9 +591,9 @@ fun SettingsScreen(
             Column(Modifier.weight(1f)) {
                 Text("Background guesses", style = MaterialTheme.typography.bodyMedium)
                 Text(
-                    "Also guess on the ${com.eventradar.data.BackgroundGuesses.PER_DAY} largest US companies reporting " +
-                        "each day, so the track record grows faster. Silent: no cards, no notifications. " +
-                        "About \$1 per month.",
+                    "Also guess on the companies in Explore (the ${com.eventradar.data.BackgroundGuesses.PER_DAY} " +
+                        "largest reporting each day), so the track record grows faster. Shown on Explore cards, " +
+                        "no notifications. About \$1–2 per month.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

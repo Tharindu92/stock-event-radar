@@ -23,15 +23,30 @@ class BackgroundGuessesTest {
             ev("NOTIME", "2026-11-24", Timing.UNKNOWN, 90),      // unknown reaction day
             ev("ADI", "2026-11-24", Timing.BEFORE_OPEN, 183),    // already published at 09:00
             ev("DE", "2026-11-25", Timing.BEFORE_OPEN, 130),     // tomorrow morning: still ahead
-            ev("LATER", "2026-11-30", Timing.AFTER_CLOSE, 500),  // too far ahead
+            ev("LATER", "2026-11-30", Timing.AFTER_CLOSE, 500),  // 6 days ahead: early guess
+            ev("FAR", "2026-12-04", Timing.AFTER_CLOSE, 500),    // 10 days ahead: too far
         )
         val picked = BackgroundGuesses.pick(events, watched = setOf("DELL"), alreadyGuessed = emptySet(), nowNy = now)
-        // ordered by when the numbers come out, then by size
-        assertEquals(listOf("ADSK", "HPQ", "DE"), picked.map { it.symbol })
+        // ordered by guess deadline, then by size
+        assertEquals(listOf("ADSK", "HPQ", "DE", "LATER"), picked.map { it.event.symbol })
+        assertEquals(listOf(false, false, false, true), picked.map { it.early })
 
         // Wed 01:00: DE reports before the open and may already be in the news from 06:00 -> too late.
         val night = BackgroundGuesses.pick(events, setOf("DELL"), emptySet(), LocalDateTime.parse("2026-11-25T01:00"))
-        assertEquals(emptyList<String>(), night.map { it.symbol })
+        assertEquals(listOf("LATER"), night.map { it.event.symbol })
+    }
+
+    @Test
+    fun earlyThenFinalGuess() {
+        val e = listOf(ev("MRVL", "2026-12-01", Timing.AFTER_CLOSE, 115))
+        // Wed 25 Nov: 6 days ahead -> early guess
+        assertEquals(listOf(true), BackgroundGuesses.pick(e, emptySet(), emptySet(), now.plusDays(1)).map { it.early })
+        // early done -> nothing until the day before
+        assertEquals(0, BackgroundGuesses.pick(e, emptySet(), setOf("MRVL|2026-12-01|early"), now.plusDays(2)).size)
+        // Mon 30 Nov -> final guess
+        val mon = LocalDateTime.parse("2026-11-30T12:00")
+        assertEquals(listOf(false), BackgroundGuesses.pick(e, emptySet(), setOf("MRVL|2026-12-01|early"), mon).map { it.early })
+        assertEquals(0, BackgroundGuesses.pick(e, emptySet(), setOf("MRVL|2026-12-01|early", "MRVL|2026-12-01"), mon).size)
     }
 
     @Test
@@ -39,7 +54,7 @@ class BackgroundGuessesTest {
         val many = (1..12).map { ev("S$it", "2026-11-24", Timing.AFTER_CLOSE, 100L + it) }
         val picked = BackgroundGuesses.pick(many, emptySet(), setOf("S12|2026-11-24"), now)
         // top 8 by size are S12..S5; S12 is done; at most MAX_PER_REFRESH per refresh
-        assertEquals(listOf("S11", "S10", "S9", "S8", "S7"), picked.map { it.symbol })
+        assertEquals(listOf("S11", "S10", "S9", "S8", "S7"), picked.map { it.event.symbol })
     }
 
     @Test

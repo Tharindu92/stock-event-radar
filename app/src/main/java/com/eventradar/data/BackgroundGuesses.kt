@@ -3,45 +3,55 @@ package com.eventradar.data
 import java.time.LocalDateTime
 
 /**
- * Background guesses: the AI also guesses on big US companies you don't own or watch, so its
- * track record grows from ~40 results a year to a few hundred in a few months. They never show
- * as cards or notifications; they only count in the AI track record (and teach the AI, because
- * the last scored results go into every prompt).
+ * Background guesses: the AI also guesses on the big US companies in the Explore tab (ones you
+ * don't own or watch), so its track record grows from ~40 results a year to a few hundred in a
+ * few months. Like your own stocks they get an early guess (2–7 days ahead) and a final one
+ * (0–1 days ahead). They show on Explore cards and count in the track record, but never notify.
  */
 object BackgroundGuesses {
+    /** A guess that is due: [early] = the first guess, about a week ahead. */
+    data class Due(val event: EarningsEvent, val early: Boolean)
+
+    /** How far ahead the early guess is made (same as for your own stocks). */
+    const val EARLY_GUESS_DAYS = 7L
+
     /** Largest companies per report date. */
     const val PER_DAY = 8
 
     /** Skip small companies: less news, noisier moves. */
     const val MIN_MARKET_CAP = 10e9
 
-    /** New background guesses per refresh, so one refresh never takes long. */
+    /** New background guesses per refresh, so one refresh never takes long (the worker runs hourly). */
     const val MAX_PER_REFRESH = 5
 
     /**
-     * Which reports get a background guess now: the [PER_DAY] largest companies per report date
-     * (≥ [MIN_MARKET_CAP]), not watched, with a known report time, 0–1 days ahead and before the
-     * guess deadline ([guessDeadlineNy]), without a guess yet. [nowNy] is US Eastern time.
+     * Which Explore companies get a guess now. [alreadyGuessed] holds prediction keys
+     * ("SYM|date" for final guesses, "SYM|date|early" for early ones). Only reports with a known
+     * time (otherwise the reaction day, and so the score, is unknown), before the guess deadline
+     * ([guessDeadlineNy]). 0–1 days ahead: the final guess; 2–7 days: the early one.
+     * The most urgent come first. [nowNy] is US Eastern time.
      */
     fun pick(
         events: List<EarningsEvent>,
         watched: Set<String>,
         alreadyGuessed: Set<String>,
         nowNy: LocalDateTime,
-    ): List<EarningsEvent> {
+    ): List<Due> {
         val today = nowNy.toLocalDate()
-        return events
-            .asSequence()
-            .filter { it.symbol !in watched && it.timing != Timing.UNKNOWN } // unknown time = unknown reaction day
-            .filter { (marketCap(it) ?: 0.0) >= MIN_MARKET_CAP }
-            .groupBy { it.date }
-            .flatMap { (_, sameDay) -> sameDay.sortedByDescending { marketCap(it) }.take(PER_DAY) }
-            .filter { !it.date.isBefore(today) && !it.date.isAfter(today.plusDays(1)) }
+        return explore(events, watched, today, EARLY_GUESS_DAYS)
+            .filter { it.timing != Timing.UNKNOWN }
             .filter { nowNy.isBefore(guessDeadlineNy(it.date, it.timing)) }
-            .filter { "${it.symbol}|${it.date}" !in alreadyGuessed }
-            .sortedWith(compareBy({ publishTimeNy(it.date, it.timing) }, { -(marketCap(it) ?: 0.0) }))
+            .mapNotNull { e ->
+                val key = "${e.symbol}|${e.date}"
+                when {
+                    key in alreadyGuessed -> null
+                    java.time.temporal.ChronoUnit.DAYS.between(today, e.date) <= 1 -> Due(e, early = false)
+                    "$key|early" !in alreadyGuessed -> Due(e, early = true)
+                    else -> null
+                }
+            }
+            .sortedWith(compareBy({ guessDeadlineNy(it.event.date, it.event.timing) }, { -(marketCap(it.event) ?: 0.0) }))
             .take(MAX_PER_REFRESH)
-            .toList()
     }
 
     /**
