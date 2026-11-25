@@ -3,7 +3,7 @@ package com.eventradar.data
 import java.time.DayOfWeek
 import java.time.LocalDate
 
-/** When the company publishes its numbers relative to the US trading session. */
+/** When the company publishes its numbers relative to its exchange's trading session. */
 enum class Timing(val label: String) {
     BEFORE_OPEN("before market open"),
     AFTER_CLOSE("after market close"),
@@ -26,6 +26,9 @@ data class EarningsEvent(
     val epsForecast: String?,
     val marketCap: String?,
 ) {
+    /** Where the stock trades: US, or a European exchange for symbols like "RHM.DE". */
+    val exchange: Exchange get() = Exchange.of(symbol)
+
     /** The first trading day on which the market can react to the report. */
     val reactionDay: LocalDate
         get() = if (timing == Timing.AFTER_CLOSE) nextWeekday(date) else date
@@ -111,6 +114,8 @@ data class Prediction(
     /** A background guess on a big company you don't follow (see BackgroundGuesses). */
     val background: Boolean = false,
 ) {
+    val exchange: Exchange get() = Exchange.of(symbol)
+
     /** One report can have two guesses: an early one and a final one. */
     val key get() = if (early) "$eventKey|early" else eventKey
     val eventKey get() = "$symbol|$reportDate"
@@ -131,16 +136,19 @@ fun nextWeekday(date: LocalDate): LocalDate {
 
 /**
  * Last moment an AI guess may be made (US Eastern): it must not see the results in the news.
- * Before-open results often come out from 06:00, and an unknown time could be any time of day,
- * so those are guessed by midnight before the report day. After-close: until 16:00.
+ * Before-open results often come out early in the morning (Europe: ~07:00), and an unknown time
+ * could be any time of day, so those are guessed by midnight (exchange time) before the report
+ * day. After-close: until the [exchange]'s close.
  */
-fun guessDeadlineNy(date: LocalDate, timing: Timing): java.time.LocalDateTime = when (timing) {
-    Timing.AFTER_CLOSE -> date.atTime(16, 0)
-    else -> date.atStartOfDay()
-}
+fun guessDeadlineNy(date: LocalDate, timing: Timing, exchange: Exchange = Exchange.US): java.time.LocalDateTime =
+    when (timing) {
+        Timing.AFTER_CLOSE -> exchange.closeNy(date)
+        else -> exchange.toNy(date, java.time.LocalTime.MIDNIGHT)
+    }
 
-/** When the numbers become public (US Eastern). Before-open or unknown: assume 09:00. */
-fun publishTimeNy(date: LocalDate, timing: Timing): java.time.LocalDateTime = when (timing) {
-    Timing.AFTER_CLOSE -> date.atTime(16, 0)
-    else -> date.atTime(9, 0)
-}
+/** When the numbers become public (US Eastern). Before-open or unknown: assume 30 minutes before the open. */
+fun publishTimeNy(date: LocalDate, timing: Timing, exchange: Exchange = Exchange.US): java.time.LocalDateTime =
+    when (timing) {
+        Timing.AFTER_CLOSE -> exchange.closeNy(date)
+        else -> exchange.openNy(date).minusMinutes(30)
+    }

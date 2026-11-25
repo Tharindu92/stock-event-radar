@@ -81,7 +81,7 @@ object MoveCalculator {
         }
         val last = before.lastOrNull() ?: return null
         val from = before.getOrNull(before.size - 1 - RUN_UP_DAYS) ?: return null
-        return RunUp(change(from.close, last.close), from.date, last.close, last.date.atTime(16, 0), live = false)
+        return RunUp(change(from.close, last.close), from.date, last.close, e.exchange.closeNy(last.date), live = false)
     }
 
     /**
