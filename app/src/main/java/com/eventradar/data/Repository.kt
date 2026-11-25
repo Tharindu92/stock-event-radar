@@ -155,7 +155,8 @@ class Repository(context: Context) {
         val due = items.mapNotNull { item ->
             val eventKey = "${item.event.symbol}|${item.event.date}"
             when {
-                !now.isBefore(publishTime(item.event)) || eventKey in done -> null
+                !now.isBefore(guessDeadlineNy(item.event.date, item.event.timing).atZone(NEW_YORK)) || eventKey in done -> null
+                // before-open reports: the deadline is midnight, so the final guess comes the day before
                 item.daysUntil in 0..1 -> item to false
                 item.daysUntil in 2..EARLY_GUESS_DAYS && "$eventKey|early" !in done -> item to true
                 else -> null
@@ -307,8 +308,6 @@ class Repository(context: Context) {
         }
     }
 
-    /** When the numbers become public (US time). */
-    private fun publishTime(e: EarningsEvent): ZonedDateTime = publishTimeNy(e.date, e.timing).atZone(NEW_YORK)
 
     private fun statsFor(symbol: String, today: LocalDate, warnings: MutableList<String>): MoveStats? {
         store.cachedStats(symbol, today)?.let { return it }

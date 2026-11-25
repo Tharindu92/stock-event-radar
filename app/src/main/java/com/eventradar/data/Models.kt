@@ -129,6 +129,16 @@ fun nextWeekday(date: LocalDate): LocalDate {
     return d
 }
 
+/**
+ * Last moment an AI guess may be made (US Eastern): it must not see the results in the news.
+ * Before-open results often come out from 06:00, and an unknown time could be any time of day,
+ * so those are guessed by midnight before the report day. After-close: until 16:00.
+ */
+fun guessDeadlineNy(date: LocalDate, timing: Timing): java.time.LocalDateTime = when (timing) {
+    Timing.AFTER_CLOSE -> date.atTime(16, 0)
+    else -> date.atStartOfDay()
+}
+
 /** When the numbers become public (US Eastern). Before-open or unknown: assume 09:00. */
 fun publishTimeNy(date: LocalDate, timing: Timing): java.time.LocalDateTime = when (timing) {
     Timing.AFTER_CLOSE -> date.atTime(16, 0)

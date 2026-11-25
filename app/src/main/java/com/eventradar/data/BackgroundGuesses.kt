@@ -20,8 +20,8 @@ object BackgroundGuesses {
 
     /**
      * Which reports get a background guess now: the [PER_DAY] largest companies per report date
-     * (≥ [MIN_MARKET_CAP]), not watched, with a known report time, 0–1 days ahead and not yet
-     * published, without a guess yet. [nowNy] is US Eastern time.
+     * (≥ [MIN_MARKET_CAP]), not watched, with a known report time, 0–1 days ahead and before the
+     * guess deadline ([guessDeadlineNy]), without a guess yet. [nowNy] is US Eastern time.
      */
     fun pick(
         events: List<EarningsEvent>,
@@ -37,7 +37,7 @@ object BackgroundGuesses {
             .groupBy { it.date }
             .flatMap { (_, sameDay) -> sameDay.sortedByDescending { marketCap(it) }.take(PER_DAY) }
             .filter { !it.date.isBefore(today) && !it.date.isAfter(today.plusDays(1)) }
-            .filter { nowNy.isBefore(publishTimeNy(it.date, it.timing)) }
+            .filter { nowNy.isBefore(guessDeadlineNy(it.date, it.timing)) }
             .filter { "${it.symbol}|${it.date}" !in alreadyGuessed }
             .sortedWith(compareBy({ publishTimeNy(it.date, it.timing) }, { -(marketCap(it) ?: 0.0) }))
             .take(MAX_PER_REFRESH)

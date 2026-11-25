@@ -28,6 +28,10 @@ class BackgroundGuessesTest {
         val picked = BackgroundGuesses.pick(events, watched = setOf("DELL"), alreadyGuessed = emptySet(), nowNy = now)
         // ordered by when the numbers come out, then by size
         assertEquals(listOf("ADSK", "HPQ", "DE"), picked.map { it.symbol })
+
+        // Wed 01:00: DE reports before the open and may already be in the news from 06:00 -> too late.
+        val night = BackgroundGuesses.pick(events, setOf("DELL"), emptySet(), LocalDateTime.parse("2026-11-25T01:00"))
+        assertEquals(emptyList<String>(), night.map { it.symbol })
     }
 
     @Test
