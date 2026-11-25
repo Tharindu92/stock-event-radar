@@ -158,6 +158,7 @@ fun ScorecardSheet(predictions: List<Prediction>, onDismiss: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 6.dp, bottom = 12.dp),
             )
+            if (scored.isNotEmpty()) CalibrationSection(predictions)
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                 Header("Stock", Modifier.weight(1f))
                 Header("Report", Modifier.weight(1.3f))
@@ -192,6 +193,69 @@ fun ScorecardSheet(predictions: List<Prediction>, onDismiss: () -> Unit) {
             }
         }
     }
+}
+
+/**
+ * Is the AI worth it? Its confidence per band (55% should be right ~55% of the time), the AI
+ * next to two free rules on the same reports, and the Brier score.
+ */
+@Composable
+private fun CalibrationSection(predictions: List<Prediction>) {
+    val bands = com.eventradar.data.Calibration.bands(predictions)
+    val benchmarks = com.eventradar.data.Calibration.benchmarks(predictions)
+    val n = benchmarks.first().total
+    val small = MaterialTheme.typography.bodySmall
+    val hint = MaterialTheme.colorScheme.onSurfaceVariant
+
+    Text("Is its confidence honest?", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+    Row(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp)) {
+        Header("It said", Modifier.weight(1f))
+        Header("Guesses", Modifier.weight(1f), TextAlign.End)
+        Header("Right", Modifier.weight(1f), TextAlign.End)
+    }
+    bands.forEach { b ->
+        Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+            Text(b.label, Modifier.weight(1f), style = small)
+            Text("${b.total}", Modifier.weight(1f), style = small, textAlign = TextAlign.End)
+            Text(
+                "%.0f%%".format(b.hitRate), Modifier.weight(1f), style = small, textAlign = TextAlign.End,
+                color = if (b.hitRate + 0.5 >= b.avgConfidence) UP_COLOR else DOWN_COLOR,
+            )
+        }
+    }
+    Text(
+        "Honest = the \"Right\" column is about what it said.",
+        style = MaterialTheme.typography.labelSmall, color = hint, modifier = Modifier.padding(top = 2.dp),
+    )
+
+    Text(
+        "Does it beat free rules?",
+        style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(top = 12.dp),
+    )
+    benchmarks.forEach { b ->
+        Text(
+            "${b.label}: ${b.right} of ${b.total} right (%.0f%%)".format(b.hitRate),
+            style = small,
+            fontWeight = if (b.label == "AI") FontWeight.SemiBold else FontWeight.Normal,
+            modifier = Modifier.padding(top = 2.dp),
+        )
+    }
+    com.eventradar.data.Calibration.brier(predictions)?.let { brier ->
+        Text(
+            "Brier score %.3f (always saying 50%% = 0.250; lower is better, confident mistakes cost the most)"
+                .format(brier),
+            style = small, modifier = Modifier.padding(top = 4.dp),
+        )
+    }
+    Text(
+        "\"Always up\": stocks rose after 52%% of past reports. \"Base rates\": up, except down after a 10%%+ " +
+            "rise in the week before. With $n results, luck alone can move a hit rate by about " +
+            "±%.0f points, so differences smaller than that mean nothing yet."
+                .format(com.eventradar.data.Calibration.marginPct(n)),
+        style = MaterialTheme.typography.labelSmall, color = hint,
+        modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
+    )
 }
 
 @Composable
