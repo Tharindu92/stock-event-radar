@@ -15,7 +15,8 @@ object NewsApi {
 
     fun headlines(companyName: String, symbol: String, days: Int = 7, max: Int = 25): List<Headline> {
         val name = companyName.replace(suffix, "").trim()
-        val query = "\"$name\" OR \"$symbol stock\" when:${days}d"
+        val ticker = if (Exchange.of(symbol).isUs) symbol else symbol.substringBeforeLast('.') // RHM.DE -> RHM
+        val query = "\"$name\" OR \"$ticker stock\" when:${days}d"
         val url = "https://news.google.com/rss/search?q=" + URLEncoder.encode(query, "UTF-8") +
             "&hl=en-US&gl=US&ceid=US:en"
         return parse(Http.get(url, mapOf("Accept" to "application/rss+xml"))).take(max)

@@ -89,6 +89,12 @@ class ClaudePredictor(apiKey: String) {
         earlier: Prediction?,
     ): String = buildString {
         appendLine("Stock: ${e.symbol} (${e.name})")
+        if (!e.exchange.isUs) {
+            appendLine(
+                "European company, listed on ${e.exchange.label} (prices in ${e.exchange.currency}). " +
+                    "The base rates below come from US companies; use them as a rough guide."
+            )
+        }
         appendLine("Earnings report: ${e.date.format(DAY)}, ${e.timing.label}. The market reacts on ${e.reactionDay.format(DAY)}.")
         if (earlier == null && daysBefore >= 2) {
             appendLine("This is an EARLY guess, $daysBefore days before the report. You will make an updated guess the day before.")

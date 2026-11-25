@@ -4,8 +4,8 @@ import org.json.JSONArray
 import java.util.Base64
 
 /**
- * A Trading 212 position. [symbol] is the US ticker used for the earnings calendar, or null
- * when it isn't (yet) known, e.g. for funds or non-US companies.
+ * A Trading 212 position. [symbol] is the ticker used for the earnings calendar: a US ticker
+ * ("NVDA"), a European home listing ("RHM.DE"), or null when unknown (e.g. funds).
  */
 data class Holding(
     val t212Ticker: String,

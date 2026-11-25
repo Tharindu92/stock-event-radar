@@ -38,7 +38,7 @@ object EventAlerts {
 
         // 1. New AI guess, only while it is still a forecast (before the numbers are out).
         for (p in predictions) {
-            if (p.background || p.resolved || !nowNy.isBefore(publishTimeNy(p.reportDate, p.timing))) continue
+            if (p.background || p.resolved || !nowNy.isBefore(publishTimeNy(p.reportDate, p.timing, p.exchange))) continue
             val typical = byKey[p.eventKey]?.stats?.let { " Typical move ±%.1f%%.".format(it.avgMovePct) } ?: ""
             val earlier = if (p.early) null else predictions.firstOrNull { it.early && it.eventKey == p.eventKey }
             val title = when {
@@ -51,7 +51,7 @@ object EventAlerts {
                 key = "ai|${p.key}",
                 title = title,
                 text = "Reports ${p.reportDate.format(day)} ${timingText(p.timing)}" +
-                    (MarketTime.releaseText(p.reportDate, p.timing, zone)?.let { " ($it your time)" } ?: "") +
+                    (MarketTime.releaseText(p.reportDate, p.timing, zone, p.exchange)?.let { " ($it your time)" } ?: "") +
                     ".$typical" + (if (p.early) " An updated guess follows the day before." else "") +
                     " Experimental guess, not advice.",
             )
@@ -61,13 +61,13 @@ object EventAlerts {
         for (item in items) {
             val r = item.runUp ?: continue
             val e = item.event
-            if (kotlin.math.abs(r.pct) < RALLY_ALERT_PCT || !nowNy.isBefore(publishTimeNy(e.date, e.timing))) continue
+            if (kotlin.math.abs(r.pct) < RALLY_ALERT_PCT || !nowNy.isBefore(publishTimeNy(e.date, e.timing, e.exchange))) continue
             alerts += Alert(
                 key = "rally|${e.symbol}|${e.date}",
                 title = "${if (r.pct > 0) "📈" else "📉"} ${e.symbol} %+.1f%% in the %d trading days before its report"
                     .format(r.pct, com.eventradar.data.MoveCalculator.RUN_UP_DAYS),
                 text = "Reports ${e.date.format(day)} ${timingText(e.timing)}" +
-                    (MarketTime.releaseText(e.date, e.timing, zone)?.let { " ($it your time)" } ?: "") + ". " +
+                    (MarketTime.releaseText(e.date, e.timing, zone, e.exchange)?.let { " ($it your time)" } ?: "") + ". " +
                     (if (r.pct > 0) "Good news may already be in the price, so even good results can drop it."
                     else "Bad news may already be in the price, so the reaction can bounce back up.") +
                     pastRunUps(item, r.pct) + " Not advice.",

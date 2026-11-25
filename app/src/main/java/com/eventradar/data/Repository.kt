@@ -25,7 +25,7 @@ class Repository(context: Context) {
         const val EARLY_GUESS_DAYS = 7
     }
 
-    /** Pulls Trading 212 holdings (if a key is set) and returns the US symbols. */
+    /** Pulls Trading 212 holdings (if a key is set) with their US or European symbols. */
     suspend fun syncPortfolio(): List<Holding> = withContext(Dispatchers.IO) {
         val s = store.t212
         if (!s.configured) return@withContext store.portfolioHoldings
@@ -46,15 +46,31 @@ class Repository(context: Context) {
         if (unknown.isNotEmpty()) {
             runCatching { store.saveUsTickers(OpenFigiApi.usTickers(unknown)) }
         }
-        return holdings.map { h ->
+        val resolved = holdings.map { h ->
             if (h.isFund || h.isin.isBlank()) return@map h
             val ticker = store.cachedUsTicker(h.isin)?.ifBlank { null }
             when {
                 // European ordinaries only trade OTC in the US (e.g. Rheinmetall = RNMBF) and are
-                // not in the US earnings calendar, so treat them as not covered yet.
+                // not in the US earnings calendar: they get their home listing below instead.
                 ticker != null && isOtcForeignOrdinary(ticker, h) -> h.copy(symbol = null)
                 else -> h.copy(symbol = ticker ?: h.symbol)
             }
+        }
+        return resolveHomeListings(resolved)
+    }
+
+    /** European companies: their listing on the home exchange ("RHM.DE"), found once via Yahoo. */
+    private fun resolveHomeListings(holdings: List<Holding>): List<Holding> {
+        for (h in holdings) {
+            if (h.symbol != null || h.isFund || h.isin.isBlank() || store.cachedHomeTicker(h.isin) != null) continue
+            // Not saved on a network error, so it is tried again next time.
+            runCatching { YahooApi.homeListing(h.name, h.isin) }
+                .onSuccess { store.saveHomeTicker(h.isin, it) }
+                .onFailure { android.util.Log.w("EventRadar", "Home listing for ${h.name} failed", it) }
+        }
+        return holdings.map { h ->
+            if (h.symbol != null || h.isFund || h.isin.isBlank()) h
+            else h.copy(symbol = store.cachedHomeTicker(h.isin)?.ifBlank { null })
         }
     }
 
@@ -86,7 +102,7 @@ class Repository(context: Context) {
             .associate { it.symbol!! to it.currentPrice!! }
         val untracked = holdings.filter { it.symbol == null && !it.isFund }
         if (untracked.isNotEmpty()) {
-            warnings += "Not covered yet (non-US companies): " + untracked.joinToString { it.name }
+            warnings += "Not covered yet (no listing found): " + untracked.joinToString { it.name }
         }
 
         val watched = owned + store.watchlist
@@ -108,6 +124,8 @@ class Repository(context: Context) {
                 warnings += "Calendar for $day failed: ${e.message}"
             }
         }
+
+        events += europeanEvents(watched, holdings, today, daysAhead, warnings)
 
         val items = events
             .distinctBy { it.symbol to it.date }
@@ -135,6 +153,38 @@ class Repository(context: Context) {
         warnings.forEach { android.util.Log.w("EventRadar", it) }
         android.util.Log.i("EventRadar", "refresh: ${items.size} events, ${items.count { it.stats != null }} with history")
         RefreshResult(items, warnings)
+    }
+
+    /**
+     * European stocks are not in Nasdaq's calendar: ask Yahoo for each one's next confirmed
+     * report. Past dates are remembered, so their history grows even where Yahoo lists none.
+     */
+    private fun europeanEvents(
+        watched: Set<String>,
+        holdings: List<Holding>,
+        today: LocalDate,
+        daysAhead: Int,
+        warnings: MutableList<String>,
+    ): List<EarningsEvent> {
+        val names = holdings.filter { it.symbol != null }.associate { it.symbol!! to it.name }
+        val events = mutableListOf<EarningsEvent>()
+        val noDate = mutableListOf<String>()
+        for (symbol in watched.filter { !Exchange.of(it).isUs }.sorted()) {
+            val name = names[symbol] ?: symbol
+            try {
+                val e = withRetry { YahooApi.nextReport(symbol, name) }
+                if (e == null) {
+                    noDate += name
+                    continue
+                }
+                if (!e.date.isAfter(today)) store.rememberReportDate(symbol, e.date)
+                if (!e.reactionDay.isBefore(today) && !e.date.isAfter(today.plusDays(daysAhead.toLong()))) events += e
+            } catch (ex: Exception) {
+                warnings += "Report date for $name failed: ${ex.message}"
+            }
+        }
+        if (noDate.isNotEmpty()) warnings += "No confirmed report date yet: " + noDate.joinToString()
+        return events
     }
 
     /**
@@ -182,7 +232,8 @@ class Repository(context: Context) {
         val due = items.mapNotNull { item ->
             val eventKey = "${item.event.symbol}|${item.event.date}"
             when {
-                !now.isBefore(guessDeadlineNy(item.event.date, item.event.timing).atZone(NEW_YORK)) || eventKey in done -> null
+                !now.isBefore(guessDeadlineNy(item.event.date, item.event.timing, item.event.exchange).atZone(NEW_YORK)) ||
+                    eventKey in done -> null
                 // before-open reports: the deadline is midnight, so the final guess comes the day before
                 item.daysUntil in 0..1 -> item to false
                 item.daysUntil in 2..EARLY_GUESS_DAYS && "$eventKey|early" !in done -> item to true
@@ -278,10 +329,10 @@ class Repository(context: Context) {
         val now = ZonedDateTime.now(NEW_YORK)
         var changed = false
         val updated = all.map { p ->
-            val closed = now.isAfter(p.reactionDay.atTime(16, 30).atZone(NEW_YORK))
+            val closed = now.isAfter(p.exchange.closeNy(p.reactionDay).plusMinutes(30).atZone(NEW_YORK))
             if (p.resolved || !closed) return@map p
             try {
-                val closes = NasdaqApi.dailyCloses(p.symbol, years = 1)
+                val closes = pricesFor(p.symbol, years = 1)
                 MoveCalculator.changeOn(closes, p.reactionDay)
                     ?.let { changed = true; p.copy(actualPct = it) } ?: p
             } catch (ex: Exception) {
@@ -292,8 +343,12 @@ class Repository(context: Context) {
         if (changed) store.predictions = updated
     }
 
+    /** Daily closes: Nasdaq for US stocks, Yahoo for European ones. */
+    private fun pricesFor(symbol: String, years: Long): List<DailyClose> =
+        if (Exchange.of(symbol).isUs) NasdaqApi.dailyCloses(symbol, years) else YahooApi.dailyCloses(symbol, "${years}y")
+
     private fun recentCloses(symbol: String): List<DailyClose> = try {
-        NasdaqApi.dailyCloses(symbol, years = 1)
+        pricesFor(symbol, years = 1)
     } catch (ex: Exception) {
         android.util.Log.w("EventRadar", "Prices for $symbol failed", ex)
         emptyList()
@@ -301,6 +356,8 @@ class Repository(context: Context) {
 
     /** The rally (or slide) into the report, using the live price while the market is open. */
     private fun runUpFor(e: EarningsEvent, closes: List<DailyClose>): RunUp? {
+        // Europe: Yahoo's daily data already includes today's price while the market is open.
+        if (!e.exchange.isUs) return MoveCalculator.runUp(e, closes, null)
         val live = try {
             NasdaqApi.liveQuote(e.symbol)
         } catch (ex: Exception) {
@@ -312,6 +369,8 @@ class Repository(context: Context) {
 
     /** After-hours / pre-market move, only between the release and the reaction day's close. */
     private fun earlyMoveFor(e: EarningsEvent, closes: List<DailyClose>, t212Price: Double?): EarlyMove? {
+        // European exchanges have no after-hours / pre-market session in Nasdaq's data.
+        if (!e.exchange.isUs) return null
         val now = ZonedDateTime.now(NEW_YORK).toLocalDateTime()
         val start = if (e.timing == Timing.AFTER_CLOSE) e.date.atTime(16, 0) else e.date.atTime(4, 0)
         if (now.isBefore(start) || !now.isBefore(e.reactionDay.atTime(16, 0))) return null
@@ -343,9 +402,11 @@ class Repository(context: Context) {
     private fun statsFor(symbol: String, today: LocalDate, warnings: MutableList<String>): MoveStats? {
         store.cachedStats(symbol, today)?.let { return it }
         return try {
-            val reports = NasdaqApi.pastReportDates(symbol)
-            // Nasdaq first (reliable); Yahoo only as a fallback because it often answers 429.
-            val closes = runCatching { NasdaqApi.dailyCloses(symbol) }.getOrNull()
+            val us = Exchange.of(symbol).isUs
+            val reports = if (us) NasdaqApi.pastReportDates(symbol)
+            else (YahooApi.pastReportDates(symbol) + store.reportDates(symbol)).distinct()
+            // US: Nasdaq first (reliable); Yahoo only as a fallback because it often answers 429.
+            val closes = (if (us) runCatching { NasdaqApi.dailyCloses(symbol) }.getOrNull() else null)
                 ?.takeIf { it.size > 50 }
                 ?: YahooApi.dailyCloses(symbol)
             MoveCalculator.stats(closes, reports)?.also { store.saveStats(symbol, it, today) }

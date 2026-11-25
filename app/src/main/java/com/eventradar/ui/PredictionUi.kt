@@ -81,7 +81,7 @@ fun AiGuessSection(p: Prediction) {
         val result = p.actualPct?.let {
             "Result: actual %+.1f%% on %s → %s".format(it, p.reactionDay.format(SHORT), if (p.correct == true) "✓ right" else "✗ wrong")
         } ?: "Result: scored after the market closes on ${p.reactionDay.format(SHORT)} " +
-            "(${com.eventradar.data.MarketTime.scoredText(p.reactionDay)} your time)"
+            "(${com.eventradar.data.MarketTime.scoredText(p.reactionDay, exchange = p.exchange)} your time)"
         Text(
             result,
             style = MaterialTheme.typography.bodySmall,

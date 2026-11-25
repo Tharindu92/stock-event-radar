@@ -123,6 +123,27 @@ class Store(context: Context) {
         e.apply()
     }
 
+    // --- ISIN -> home listing on a European exchange, e.g. "RHM.DE" ("" = looked up, none found) ---
+    fun cachedHomeTicker(isin: String): String? = prefs.getString("home_$isin", null)
+
+    fun saveHomeTicker(isin: String, symbol: String?) {
+        prefs.edit().putString("home_$isin", symbol ?: "").apply()
+    }
+
+    // --- Report dates seen in the calendar, kept forever (Yahoo lists few past European reports) ---
+    fun reportDates(symbol: String): List<LocalDate> =
+        prefs.getString("rdates_$symbol", "")!!.split(',').filter { it.isNotBlank() }.map { LocalDate.parse(it) }
+
+    /** Remembers a past report date; a new one clears the saved history so it is recomputed. */
+    fun rememberReportDate(symbol: String, date: LocalDate) {
+        val known = reportDates(symbol)
+        if (date in known) return
+        prefs.edit()
+            .putString("rdates_$symbol", (known + date).sorted().joinToString(","))
+            .remove("stats_$symbol")
+            .apply()
+    }
+
     // --- Cached move statistics (recomputed at most every 30 days per symbol) ---
     /**
      * Fresh cached stats (under 30 days old, current format). With [anyAge] = true it returns

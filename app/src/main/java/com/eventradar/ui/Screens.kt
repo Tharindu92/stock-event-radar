@@ -151,8 +151,9 @@ private fun HistorySheet(item: RadarItem, predictions: List<Prediction>, onDismi
             }
             Text(
                 "Next report: ${dayText(item.event.date)}, ${item.event.timing.label}" +
-                    (MarketTime.releaseText(item.event.date, item.event.timing)?.let { " ($it your time)" } ?: "") +
-                    ". Market reacts ${MarketTime.sessionText(item.event.reactionDay)} your time.",
+                    (MarketTime.releaseText(item.event.date, item.event.timing, exchange = item.event.exchange)
+                        ?.let { " ($it your time)" } ?: "") +
+                    ". Market reacts ${MarketTime.sessionText(item.event.reactionDay, exchange = item.event.exchange)} your time.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 16.dp),
@@ -256,13 +257,14 @@ private fun EventCard(
             )
             Text(
                 "Your time: " + listOfNotNull(
-                    MarketTime.releaseText(e.date, e.timing)?.let { "results $it" },
-                    "market reacts ${MarketTime.sessionText(e.reactionDay)}",
+                    MarketTime.releaseText(e.date, e.timing, exchange = e.exchange)?.let { "results $it" },
+                    "market reacts ${MarketTime.sessionText(e.reactionDay, exchange = e.exchange)}" +
+                        if (e.exchange.isUs) "" else " (${e.exchange.label})",
                 ).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            item.runUp?.let { RunUpLine(it) }
+            item.runUp?.let { RunUpLine(it, e.exchange) }
             item.earlyMove?.let { EarlyMoveLine(it, e.reactionDay) }
             Spacer(Modifier.padding(top = 6.dp))
             val s = item.stats
@@ -305,7 +307,7 @@ private val dayMonth = java.time.format.DateTimeFormatter.ofPattern("EEE d MMM",
 
 /** "📈 Before the report: +20.5% in 5 trading days" plus a warning when the run-up is big. */
 @Composable
-private fun RunUpLine(r: com.eventradar.data.RunUp) {
+private fun RunUpLine(r: com.eventradar.data.RunUp, exchange: com.eventradar.data.Exchange) {
     Column(Modifier.padding(top = 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(if (r.pct >= 0) "📈 Before the report: " else "📉 Before the report: ", style = MaterialTheme.typography.bodyMedium)
@@ -321,8 +323,8 @@ private fun RunUpLine(r: com.eventradar.data.RunUp) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        val source = if (r.live) "live \$%.2f at %s your time".format(r.price, MarketTime.local(r.asOf))
-        else "close \$%.2f".format(r.price)
+        val source = if (r.live) "live %s at %s your time".format(exchange.price(r.price), MarketTime.local(r.asOf))
+        else "close ${exchange.price(r.price)}"
         Text(
             "Since the ${r.fromDate.format(dayMonth)} close · $source",
             style = MaterialTheme.typography.labelSmall,
