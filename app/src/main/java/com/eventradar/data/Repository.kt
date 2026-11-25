@@ -65,7 +65,11 @@ class Repository(context: Context) {
      * Scans the next [daysAhead] calendar days for earnings of watched or owned stocks
      * and attaches each stock's typical earnings-day move.
      */
-    suspend fun refresh(daysAhead: Int = 14): RefreshResult = withContext(Dispatchers.IO) {
+    /**
+     * [background] = true also makes background AI guesses (see [BackgroundGuesses]). Only the
+     * hourly worker does that, so tapping Refresh stays fast.
+     */
+    suspend fun refresh(daysAhead: Int = 14, background: Boolean = false): RefreshResult = withContext(Dispatchers.IO) {
         val warnings = mutableListOf<String>()
         val today = marketToday()
 
@@ -91,13 +95,15 @@ class Repository(context: Context) {
         }
 
         val events = mutableListOf<EarningsEvent>()
+        val everyone = mutableListOf<EarningsEvent>() // all companies, for background guesses
         // Start a few days back so a report from last night stays visible on its reaction day.
         for (offset in -3..daysAhead) {
             val day = today.plusDays(offset.toLong())
             if (day.dayOfWeek == DayOfWeek.SATURDAY || day.dayOfWeek == DayOfWeek.SUNDAY) continue
             try {
-                events += NasdaqApi.earningsOn(day)
-                    .filter { it.symbol in watched && !it.reactionDay.isBefore(today) }
+                val all = NasdaqApi.earningsOn(day)
+                everyone += all
+                events += all.filter { it.symbol in watched && !it.reactionDay.isBefore(today) }
             } catch (e: Exception) {
                 warnings += "Calendar for $day failed: ${e.message}"
             }
@@ -122,6 +128,7 @@ class Repository(context: Context) {
 
         scorePredictions(warnings)
         makePredictions(items, warnings)
+        if (background && store.backgroundGuesses) makeBackgroundPredictions(everyone, watched, today, warnings)
 
         store.lastItems = items
         store.lastRefreshMillis = System.currentTimeMillis()
@@ -183,6 +190,46 @@ class Repository(context: Context) {
             }
         }
         if (added.isNotEmpty()) store.predictions = existing + added
+    }
+
+    private fun makeBackgroundPredictions(
+        everyone: List<EarningsEvent>,
+        watched: Set<String>,
+        today: LocalDate,
+        warnings: MutableList<String>,
+    ) {
+        val key = store.claudeKey
+        if (key.isBlank()) return
+        val existing = store.predictions
+        val due = BackgroundGuesses.pick(
+            everyone, watched, existing.map { it.eventKey }.toSet(), ZonedDateTime.now(NEW_YORK).toLocalDateTime(),
+        )
+        if (due.isEmpty()) return
+        val predictor = ClaudePredictor(key)
+        val added = mutableListOf<Prediction>()
+        for (e in due) {
+            try {
+                val stats = statsFor(e.symbol, today, mutableListOf())
+                val runUp = runUpFor(e, recentCloses(e.symbol))
+                val headlines = withRetry { NewsApi.headlines(e.name, e.symbol) }
+                val daysUntil = ChronoUnit.DAYS.between(today, e.date).toInt()
+                val guess = withRetry { predictor.predict(e, stats, headlines, existing + added, runUp, daysUntil) }
+                added += Prediction(
+                    symbol = e.symbol, name = e.name, reportDate = e.date, timing = e.timing,
+                    reactionDay = e.reactionDay, up = guess.up, confidence = guess.confidence,
+                    reasoning = guess.reasoning,
+                    headlines = guess.keyHeadlines.ifEmpty { headlines.take(3).map { it.title } },
+                    createdAtMillis = System.currentTimeMillis(),
+                    runUpPct = runUp?.pct,
+                    background = true,
+                )
+            } catch (ex: Exception) {
+                android.util.Log.w("EventRadar", "Background guess for ${e.symbol} failed", ex)
+            }
+        }
+        android.util.Log.i("EventRadar", "Background guesses: ${added.joinToString { it.symbol }}")
+        // Re-read: makePredictions may have saved in between.
+        if (added.isNotEmpty()) store.predictions = store.predictions + added
     }
 
     /** Mobile networks drop requests now and then: try once more after a short pause. */

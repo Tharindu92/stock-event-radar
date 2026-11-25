@@ -451,6 +451,7 @@ fun SettingsScreen(
     onDisconnect: () -> Unit,
     onTestNotification: () -> Unit,
     onSaveClaudeKey: (String) -> Unit,
+    onBackgroundGuesses: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var key by remember(state.t212) { mutableStateOf(state.t212.apiKey) }
@@ -494,9 +495,9 @@ fun SettingsScreen(
         HorizontalDivider(Modifier.padding(vertical = 8.dp))
         Text("AI predictions (experiment)", style = MaterialTheme.typography.titleMedium)
         Text(
-            "For reports in the next 2 days, the app reads recent Google News headlines and asks Claude Haiku " +
-                "for an up/down guess, then scores it against the real move. Needs an Anthropic API key " +
-                "(console.anthropic.com, prepaid credit). Costs roughly 1–2 cents per month.",
+            "About a week before each report (and again the day before), the app reads recent Google News " +
+                "headlines and asks Claude Haiku for an up/down guess, then scores it against the real move. " +
+                "Needs an Anthropic API key (console.anthropic.com, prepaid credit). Costs a few cents per month.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -523,6 +524,19 @@ fun SettingsScreen(
             if (state.claudeConfigured) {
                 OutlinedButton(onClick = { onSaveClaudeKey("") }) { Text("Turn off") }
             }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Background guesses", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    "Also guess on the ${com.eventradar.data.BackgroundGuesses.PER_DAY} largest US companies reporting " +
+                        "each day, so the track record grows faster. Silent: no cards, no notifications. " +
+                        "About \$1 per month.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(checked = state.backgroundGuesses, onCheckedChange = onBackgroundGuesses)
         }
 
         HorizontalDivider(Modifier.padding(vertical = 8.dp))

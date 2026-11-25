@@ -1,0 +1,45 @@
+package com.eventradar.data
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import java.time.LocalDate
+import java.time.LocalDateTime
+
+class BackgroundGuessesTest {
+    private fun ev(sym: String, date: String, timing: Timing, capBillions: Long?) = EarningsEvent(
+        sym, sym, LocalDate.parse(date), timing, null,
+        capBillions?.let { "$" + "%,d".format(it * 1_000_000_000L) },
+    )
+
+    private val now = LocalDateTime.parse("2026-11-24T10:00") // Tue 10:00 New York
+
+    @Test
+    fun picksTheLargestUnwatchedCompaniesAboutToReport() {
+        val events = listOf(
+            ev("DELL", "2026-11-24", Timing.AFTER_CLOSE, 212),   // watched
+            ev("HPQ", "2026-11-24", Timing.AFTER_CLOSE, 30),
+            ev("ADSK", "2026-11-24", Timing.AFTER_CLOSE, 60),
+            ev("TINY", "2026-11-24", Timing.AFTER_CLOSE, 2),     // too small
+            ev("NOTIME", "2026-11-24", Timing.UNKNOWN, 90),      // unknown reaction day
+            ev("ADI", "2026-11-24", Timing.BEFORE_OPEN, 183),    // already published at 09:00
+            ev("DE", "2026-11-25", Timing.BEFORE_OPEN, 130),     // tomorrow morning: still ahead
+            ev("LATER", "2026-11-30", Timing.AFTER_CLOSE, 500),  // too far ahead
+        )
+        val picked = BackgroundGuesses.pick(events, watched = setOf("DELL"), alreadyGuessed = emptySet(), nowNy = now)
+        // ordered by when the numbers come out, then by size
+        assertEquals(listOf("ADSK", "HPQ", "DE"), picked.map { it.symbol })
+    }
+
+    @Test
+    fun skipsGuessedAndKeepsTheDailyLimit() {
+        val many = (1..12).map { ev("S$it", "2026-11-24", Timing.AFTER_CLOSE, 100L + it) }
+        val picked = BackgroundGuesses.pick(many, emptySet(), setOf("S12|2026-11-24"), now)
+        // top 8 by size are S12..S5; S12 is done; at most MAX_PER_REFRESH per refresh
+        assertEquals(listOf("S11", "S10", "S9", "S8", "S7"), picked.map { it.symbol })
+    }
+
+    @Test
+    fun parsesMarketCap() {
+        assertEquals(2.1294004600e11, BackgroundGuesses.marketCap(ev("X", "2026-11-24", Timing.AFTER_CLOSE, null).copy(marketCap = "$212,940,046,000"))!!, 1.0)
+    }
+}

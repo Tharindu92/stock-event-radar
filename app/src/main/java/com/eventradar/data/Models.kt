@@ -108,6 +108,8 @@ data class Prediction(
     val early: Boolean = false,
     /** The run-up into the report when the guess was made, so later guesses can learn from it. */
     val runUpPct: Double? = null,
+    /** A background guess on a big company you don't follow (see BackgroundGuesses). */
+    val background: Boolean = false,
 ) {
     /** One report can have two guesses: an early one and a final one. */
     val key get() = if (early) "$eventKey|early" else eventKey

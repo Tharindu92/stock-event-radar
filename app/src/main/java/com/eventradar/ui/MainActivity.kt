@@ -147,6 +147,7 @@ fun RadarApp(vm: RadarViewModel = viewModel()) {
                 onDisconnect = vm::clearT212,
                 onTestNotification = { vm.refresh(notify = true) },
                 onSaveClaudeKey = vm::saveClaudeKey,
+                onBackgroundGuesses = vm::setBackgroundGuesses,
                 modifier = modifier,
             )
         }

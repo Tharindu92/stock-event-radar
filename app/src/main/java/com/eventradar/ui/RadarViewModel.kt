@@ -27,6 +27,7 @@ data class UiState(
     val claudeConfigured: Boolean = false,
     /** Last 4 characters of the saved key, so you can see which key is stored without showing it. */
     val claudeKeyHint: String = "",
+    val backgroundGuesses: Boolean = true,
 ) {
     /** The guesses for this report, final first, then the early one. */
     fun predictionsFor(item: RadarItem): List<Prediction> =
@@ -48,6 +49,7 @@ class RadarViewModel(app: Application) : AndroidViewModel(app) {
             predictions = store.predictions,
             claudeConfigured = store.claudeKey.isNotBlank(),
             claudeKeyHint = store.claudeKey.takeLast(4),
+            backgroundGuesses = store.backgroundGuesses,
         )
     )
     val state: StateFlow<UiState> = _state
@@ -128,13 +130,18 @@ class RadarViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(t212 = store.t212, holdings = emptyList(), message = "Trading 212 disconnected") }
     }
 
+    fun setBackgroundGuesses(on: Boolean) {
+        store.backgroundGuesses = on
+        _state.update { it.copy(backgroundGuesses = on) }
+    }
+
     fun saveClaudeKey(key: String) {
         store.claudeKey = key.trim()
         _state.update {
             it.copy(
                 claudeConfigured = store.claudeKey.isNotBlank(),
                 claudeKeyHint = store.claudeKey.takeLast(4),
-                message = if (key.isBlank()) "AI predictions off" else "Saved. Guesses are made for reports in the next 2 days.",
+                message = if (key.isBlank()) "AI predictions off" else "Saved. Guesses start about a week before each report.",
             )
         }
         if (key.isNotBlank()) refresh()

@@ -134,7 +134,29 @@ fun ScorecardSheet(predictions: List<Prediction>, onDismiss: () -> Unit) {
                     .format(right, scored.size, 100.0 * right / scored.size),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
+                modifier = Modifier.padding(top = 4.dp),
+            )
+            // Your stocks vs background guesses, and early vs final guesses
+            val groups = listOf(
+                "Your stocks" to scored.filter { !it.background },
+                "Background (big companies)" to scored.filter { it.background },
+                "Early guesses" to scored.filter { it.early },
+                "Final guesses" to scored.filter { !it.early },
+            ).filter { it.second.isNotEmpty() }
+            groups.forEach { (label, list) ->
+                val r = list.count { it.correct == true }
+                Text(
+                    "$label: $r of ${list.size} right (%.0f%%)".format(100.0 * r / list.size),
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
+            Text(
+                "Background = guesses on the largest US companies reporting each day, to build a track record faster. " +
+                    "No notifications for those.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 6.dp, bottom = 12.dp),
             )
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                 Header("Stock", Modifier.weight(1f))
@@ -148,7 +170,7 @@ fun ScorecardSheet(predictions: List<Prediction>, onDismiss: () -> Unit) {
                 Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(p.symbol, Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
                     Text(
-                        p.reportDate.format(SHORT) + if (p.early) " · early" else "",
+                        p.reportDate.format(SHORT) + (if (p.early) " · early" else "") + (if (p.background) " · bg" else ""),
                         Modifier.weight(1.3f), style = MaterialTheme.typography.bodySmall,
                     )
                     Text(

@@ -38,7 +38,7 @@ object EventAlerts {
 
         // 1. New AI guess, only while it is still a forecast (before the numbers are out).
         for (p in predictions) {
-            if (p.resolved || !nowNy.isBefore(publishTimeNy(p.reportDate, p.timing))) continue
+            if (p.background || p.resolved || !nowNy.isBefore(publishTimeNy(p.reportDate, p.timing))) continue
             val typical = byKey[p.eventKey]?.stats?.let { " Typical move ±%.1f%%.".format(it.avgMovePct) } ?: ""
             val earlier = if (p.early) null else predictions.firstOrNull { it.early && it.eventKey == p.eventKey }
             val title = when {
@@ -93,7 +93,7 @@ object EventAlerts {
         // One notification per report, even when it had an early and a final guess.
         val scored = predictions.filter { it.resolved }
         val right = scored.count { it.correct == true }
-        for ((eventKey, guesses) in scored.groupBy { it.eventKey }) {
+        for ((eventKey, guesses) in scored.filter { !it.background }.groupBy { it.eventKey }) {
             val p = guesses.minBy { it.early } // the final guess if there is one
             if (p.reactionDay.isBefore(nowNy.toLocalDate().minusDays(3))) continue
             val early = guesses.firstOrNull { it.early && it !== p }

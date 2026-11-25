@@ -66,6 +66,7 @@ class Store(context: Context) {
                     actualPct = if (o.has("actualPct")) o.getDouble("actualPct") else null,
                     early = o.optBoolean("early"),
                     runUpPct = if (o.has("runUp")) o.getDouble("runUp") else null,
+                    background = o.optBoolean("bg"),
                 )
             }
         }.getOrDefault(emptyList())
@@ -81,10 +82,16 @@ class Store(context: Context) {
                 p.actualPct?.let { o.put("actualPct", it) }
                 p.runUpPct?.let { o.put("runUp", it) }
                 if (p.early) o.put("early", true)
+                if (p.background) o.put("bg", true)
                 arr.put(o)
             }
             prefs.edit().putString("predictions", arr.toString()).apply()
         }
+
+    /** Background guesses on big companies you don't follow (on by default once a key is set). */
+    var backgroundGuesses: Boolean
+        get() = prefs.getBoolean("bg_guesses", true)
+        set(value) = prefs.edit().putBoolean("bg_guesses", value).apply()
 
     // --- Watchlist and portfolio symbols ---
     var watchlist: Set<String>
