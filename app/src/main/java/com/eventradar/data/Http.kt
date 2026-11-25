@@ -14,7 +14,26 @@ object Http {
     private const val USER_AGENT =
         "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36"
 
+    /** Yahoo's report-date endpoints need a session cookie, so cookies are kept in memory. */
+    private val cookieJar = object : okhttp3.CookieJar {
+        private val cookies = mutableListOf<okhttp3.Cookie>()
+
+        @Synchronized
+        override fun saveFromResponse(url: okhttp3.HttpUrl, cookies: List<okhttp3.Cookie>) {
+            this.cookies.removeAll { old -> cookies.any { it.name == old.name && it.domain == old.domain } }
+            this.cookies += cookies
+        }
+
+        @Synchronized
+        override fun loadForRequest(url: okhttp3.HttpUrl): List<okhttp3.Cookie> {
+            val now = System.currentTimeMillis()
+            cookies.removeAll { it.expiresAt < now }
+            return cookies.filter { it.matches(url) }
+        }
+    }
+
     private val client = OkHttpClient.Builder()
+        .cookieJar(cookieJar)
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .build()
