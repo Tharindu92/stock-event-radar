@@ -105,6 +105,9 @@ class ClaudePredictor(apiKey: String) {
         }
         appendLine()
 
+        append(BaseRates.promptText(runUp))
+        appendLine()
+
         runUp?.let {
             appendLine(
                 "Price change in the last ${MoveCalculator.RUN_UP_DAYS} trading days (since the ${it.fromDate.format(DAY_SHORT)} close): %+.1f%%"
@@ -176,10 +179,13 @@ class ClaudePredictor(apiKey: String) {
             stock's close on the reaction day will be UP or DOWN versus the previous close.
 
             Guidelines:
-            - The honest base rate is close to 50%. Most news is already priced in before the report.
-            - A strong run-up into earnings raises the bar; good results can still produce a drop.
+            - Start from the measured base rates you are given, not from a feeling. Direction after earnings
+              is close to a coin flip: about 52% up overall. Most news is already priced in before the report.
+            - A strong run-up into earnings raises the bar (after a 10%+ week only ~49% rose); a sharp fall
+              lowers it (~55% rose). Good results can still produce a drop.
             - Distinguish confirmed facts from rumours ("reportedly", "sources say") and opinion pieces.
-            - Keep confidence between 50 and 70 unless the evidence is unusually one-sided.
+            - Keep confidence between 50 and 60. Even knowing the actual results gives only ~61%, so go above
+              60 only for unusually one-sided, confirmed news.
             - Learn from your track record: if you were often wrong or overconfident, lower your confidence.
             - Base the guess only on the information given; do not invent news.
         """.trimIndent()
