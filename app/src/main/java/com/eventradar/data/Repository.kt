@@ -146,7 +146,10 @@ class Repository(context: Context) {
 
         scorePredictions(warnings)
         makePredictions(items, warnings)
-        if (background && store.backgroundGuesses) makeBackgroundPredictions(everyone, watched, today, warnings)
+        if (background && store.backgroundGuesses) {
+            if (everyone.isEmpty()) noteBackgroundRun("skipped: the US calendar could not be loaded")
+            else makeBackgroundPredictions(everyone, watched, today, warnings)
+        }
 
         store.lastItems = items
         store.lastRefreshMillis = System.currentTimeMillis()
@@ -279,12 +282,13 @@ class Repository(context: Context) {
         warnings: MutableList<String>,
     ) {
         val key = store.claudeKey
-        if (key.isBlank()) return
+        if (key.isBlank()) return noteBackgroundRun("skipped: no Anthropic key")
         val existing = store.predictions
         val due = BackgroundGuesses.pick(
             everyone, watched, existing.map { it.key }.toSet(), ZonedDateTime.now(NEW_YORK).toLocalDateTime(),
         )
-        if (due.isEmpty()) return
+        if (due.isEmpty()) return noteBackgroundRun("nothing due")
+        var firstError: String? = null
         val predictor = ClaudePredictor(key)
         val added = mutableListOf<Prediction>()
         for ((e, early) in due) {
@@ -310,11 +314,23 @@ class Repository(context: Context) {
                 )
             } catch (ex: Exception) {
                 android.util.Log.w("EventRadar", "Background guess for ${e.symbol} failed", ex)
+                val cause = generateSequence<Throwable>(ex) { it.cause }.last()
+                if (firstError == null) firstError = "${e.symbol}: ${cause.javaClass.simpleName}: ${cause.message}".take(200)
             }
         }
         android.util.Log.i("EventRadar", "Background guesses: ${added.joinToString { it.symbol }}")
+        noteBackgroundRun(
+            "${due.size} due, ${added.size} made" +
+                (if (added.isNotEmpty()) " (${added.joinToString { it.symbol + if (it.early) " early" else "" }})" else "") +
+                (firstError?.let { " · first error: $it" } ?: "")
+        )
         // Re-read: makePredictions may have saved in between.
         if (added.isNotEmpty()) store.predictions = store.predictions + added
+    }
+
+    private fun noteBackgroundRun(result: String) {
+        val time = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("d MMM HH:mm"))
+        store.lastBackgroundRun = "$time: $result"
     }
 
     /** Mobile networks drop requests now and then: try once more after a short pause. */

@@ -116,6 +116,11 @@ class Store(context: Context) {
         usage = Usage.add(usage, java.time.YearMonth.now(), background, inputTokens, outputTokens)
     }
 
+    /** Short summary of the last background-guess run, shown in Settings (logs don't survive long). */
+    var lastBackgroundRun: String
+        get() = prefs.getString("bg_last_run", "") ?: ""
+        set(value) = prefs.edit().putString("bg_last_run", value).apply()
+
     /** Background guesses on big companies you don't follow (on by default once a key is set). */
     var backgroundGuesses: Boolean
         get() = prefs.getBoolean("bg_guesses", true)

@@ -643,6 +643,13 @@ fun SettingsScreen(
             }
             Switch(checked = state.backgroundGuesses, onCheckedChange = onBackgroundGuesses)
         }
+        if (state.lastBackgroundRun.isNotBlank()) {
+            Text(
+                "Last background run: ${state.lastBackgroundRun}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         UsageCard(state.usage, state.predictions)
 
         HorizontalDivider(Modifier.padding(vertical = 8.dp))

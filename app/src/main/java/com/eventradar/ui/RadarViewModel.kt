@@ -30,6 +30,7 @@ data class UiState(
     val backgroundGuesses: Boolean = true,
     /** Claude usage per month, newest first. */
     val usage: List<com.eventradar.data.MonthUsage> = emptyList(),
+    val lastBackgroundRun: String = "",
     val explore: List<RadarItem> = emptyList(),
     val exploreRefreshMillis: Long = 0,
     val exploreLoading: Boolean = false,
@@ -56,6 +57,7 @@ class RadarViewModel(app: Application) : AndroidViewModel(app) {
             claudeKeyHint = store.claudeKey.takeLast(4),
             backgroundGuesses = store.backgroundGuesses,
             usage = store.usage,
+            lastBackgroundRun = store.lastBackgroundRun,
             explore = store.exploreItems,
             exploreRefreshMillis = store.exploreRefreshMillis,
         )
@@ -77,7 +79,8 @@ class RadarViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(loading = true, message = null) }
         viewModelScope.launch {
             try {
-                val result = repo.refresh()
+                // "Check now" does what the hourly check does, including background guesses.
+                val result = repo.refresh(background = notify)
                 if (notify) Notifier.notifyUpcoming(getApplication(), store, result.items, force = true)
                 Notifier.notifyEvents(getApplication(), store, result.items, post = notify)
                 _state.update {
@@ -85,6 +88,7 @@ class RadarViewModel(app: Application) : AndroidViewModel(app) {
                         items = result.items,
                         warnings = result.warnings,
                         usage = store.usage,
+                        lastBackgroundRun = store.lastBackgroundRun,
                         lastRefreshMillis = store.lastRefreshMillis,
                         holdings = store.portfolioHoldings,
                         predictions = store.predictions,
