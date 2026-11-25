@@ -137,6 +137,33 @@ class Repository(context: Context) {
         RefreshResult(items, warnings)
     }
 
+    /**
+     * Explore: the biggest US companies reporting in the next 7 days that you don't own or watch,
+     * with their typical move, past reactions and the run-up. History is cached for 30 days, so
+     * only the first load is slow.
+     */
+    suspend fun refreshExplore(): List<RadarItem> = withContext(Dispatchers.IO) {
+        val today = marketToday()
+        val watched = store.portfolioHoldings.mapNotNull { it.symbol }.toSet() + store.watchlist
+        val events = (0L..7L).map { today.plusDays(it) }
+            .filter { it.dayOfWeek != DayOfWeek.SATURDAY && it.dayOfWeek != DayOfWeek.SUNDAY }
+            .flatMap { day -> runCatching { NasdaqApi.earningsOn(day) }.getOrDefault(emptyList()) }
+        val items = BackgroundGuesses.explore(events, watched, today).map { e ->
+            val closes = recentCloses(e.symbol)
+            RadarItem(
+                event = e,
+                stats = statsFor(e.symbol, today, mutableListOf()),
+                daysUntil = ChronoUnit.DAYS.between(today, e.date).toInt(),
+                inPortfolio = false,
+                runUp = runUpFor(e, closes),
+            )
+        }
+        store.exploreItems = items
+        store.exploreRefreshMillis = System.currentTimeMillis()
+        android.util.Log.i("EventRadar", "explore: ${items.size} companies")
+        items
+    }
+
     // ------------------------------------------------------------------ AI predictions
 
     /**

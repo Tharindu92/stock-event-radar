@@ -43,6 +43,20 @@ class BackgroundGuessesTest {
     }
 
     @Test
+    fun exploreListsTheBiggestUnwatchedPerDay() {
+        val events = listOf(
+            ev("BHP", "2026-12-01", Timing.UNKNOWN, 175),       // unknown time is fine for Explore
+            ev("MRVL", "2026-12-01", Timing.AFTER_CLOSE, 115),
+            ev("OWN", "2026-12-01", Timing.AFTER_CLOSE, 300),   // owned
+            ev("SMALL", "2026-12-01", Timing.AFTER_CLOSE, 3),
+            ev("RBRK", "2026-11-30", Timing.AFTER_CLOSE, 23),
+            ev("FAR", "2026-12-10", Timing.AFTER_CLOSE, 900),   // more than 7 days ahead
+        )
+        val list = BackgroundGuesses.explore(events, setOf("OWN"), LocalDate.parse("2026-11-25"))
+        assertEquals(listOf("RBRK", "BHP", "MRVL"), list.map { it.symbol })
+    }
+
+    @Test
     fun parsesMarketCap() {
         assertEquals(2.1294004600e11, BackgroundGuesses.marketCap(ev("X", "2026-11-24", Timing.AFTER_CLOSE, null).copy(marketCap = "$212,940,046,000"))!!, 1.0)
     }

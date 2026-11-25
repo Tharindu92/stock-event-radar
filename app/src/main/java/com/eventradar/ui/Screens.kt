@@ -226,7 +226,12 @@ private fun SummaryCell(label: String, value: String, modifier: Modifier) {
 }
 
 @Composable
-private fun EventCard(item: RadarItem, predictions: List<Prediction>, onClick: () -> Unit) {
+private fun EventCard(
+    item: RadarItem,
+    predictions: List<Prediction>,
+    onClick: () -> Unit,
+    onWatch: (() -> Unit)? = null,
+) {
     val e = item.event
     val urgent = item.daysUntil <= 2
     Card(
@@ -243,6 +248,7 @@ private fun EventCard(item: RadarItem, predictions: List<Prediction>, onClick: (
                     modifier = Modifier.weight(1f),
                 )
                 if (item.inPortfolio) AssistChip(onClick = {}, label = { Text("Owned") })
+                onWatch?.let { AssistChip(onClick = it, label = { Text("＋ Watch") }) }
             }
             Text(
                 "Reports ${dayText(e.date)} (${relativeDay(item.daysUntil)}), ${e.timing.label}",
@@ -364,6 +370,54 @@ private fun EarlyMoveLine(m: com.eventradar.data.EarlyMove, reactionDay: java.ti
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+    }
+}
+
+// ---------------------------------------------------------------- Explore
+
+@Composable
+fun ExploreScreen(state: UiState, onWatch: (String) -> Unit, modifier: Modifier = Modifier) {
+    var selected by remember { mutableStateOf<RadarItem?>(null) }
+    selected?.let { HistorySheet(it, state.predictionsFor(it), onDismiss = { selected = null }) }
+    // A stock you just added moves to Upcoming after the next refresh.
+    val items = state.explore.filter { it.event.symbol !in state.watchlist }
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            Text(
+                "The largest US companies reporting in the next 7 days that you don't own or watch " +
+                    "(up to ${com.eventradar.data.BackgroundGuesses.PER_DAY} per day, worth \$10B+). " +
+                    "For learning how stocks react, not buy suggestions. Tap ＋ Watch to follow one.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (state.exploreRefreshMillis > 0) {
+                Text(
+                    "Updated " + DateUtils.getRelativeTimeSpanString(state.exploreRefreshMillis),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        if (items.isEmpty()) {
+            item {
+                Text(
+                    if (state.exploreLoading) "Loading… the first time takes a minute (past reactions are downloaded once)."
+                    else "No big companies report in the next 7 days. Tap refresh to check again.",
+                    modifier = Modifier.padding(top = 24.dp),
+                )
+            }
+        }
+        items(items, key = { "x" + it.event.symbol + it.event.date }) { item ->
+            EventCard(
+                item, state.predictionsFor(item),
+                onClick = { selected = item },
+                onWatch = { onWatch(item.event.symbol) },
+            )
+        }
     }
 }
 

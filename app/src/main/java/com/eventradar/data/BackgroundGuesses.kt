@@ -44,6 +44,19 @@ object BackgroundGuesses {
             .toList()
     }
 
+    /**
+     * Explore tab: the [PER_DAY] largest companies (≥ [MIN_MARKET_CAP]) per report date in the
+     * next [days] days that you don't own or watch. Unknown report times are kept here.
+     */
+    fun explore(events: List<EarningsEvent>, watched: Set<String>, today: java.time.LocalDate, days: Long = 7): List<EarningsEvent> =
+        events
+            .filter { it.symbol !in watched && !it.date.isBefore(today) && !it.date.isAfter(today.plusDays(days)) }
+            .filter { (marketCap(it) ?: 0.0) >= MIN_MARKET_CAP }
+            .distinctBy { it.symbol to it.date }
+            .groupBy { it.date }
+            .toSortedMap()
+            .flatMap { (_, sameDay) -> sameDay.sortedByDescending { marketCap(it) }.take(PER_DAY) }
+
     /** "$212,940,046,000" -> 2.1294e11 */
     fun marketCap(e: EarningsEvent): Double? =
         e.marketCap?.replace("$", "")?.replace(",", "")?.trim()?.toDoubleOrNull()

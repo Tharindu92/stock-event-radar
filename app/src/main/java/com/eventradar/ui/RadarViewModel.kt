@@ -28,6 +28,9 @@ data class UiState(
     /** Last 4 characters of the saved key, so you can see which key is stored without showing it. */
     val claudeKeyHint: String = "",
     val backgroundGuesses: Boolean = true,
+    val explore: List<RadarItem> = emptyList(),
+    val exploreRefreshMillis: Long = 0,
+    val exploreLoading: Boolean = false,
 ) {
     /** The guesses for this report, final first, then the early one. */
     fun predictionsFor(item: RadarItem): List<Prediction> =
@@ -50,6 +53,8 @@ class RadarViewModel(app: Application) : AndroidViewModel(app) {
             claudeConfigured = store.claudeKey.isNotBlank(),
             claudeKeyHint = store.claudeKey.takeLast(4),
             backgroundGuesses = store.backgroundGuesses,
+            explore = store.exploreItems,
+            exploreRefreshMillis = store.exploreRefreshMillis,
         )
     )
     val state: StateFlow<UiState> = _state
@@ -85,6 +90,26 @@ class RadarViewModel(app: Application) : AndroidViewModel(app) {
                 _state.update { it.copy(warnings = listOf("Refresh failed: ${e.message}")) }
             } finally {
                 _state.update { it.copy(loading = false) }
+            }
+        }
+    }
+
+    /** Explore tab: loads when opened if older than 3 hours, or on Refresh. */
+    fun refreshExplore(force: Boolean = true) {
+        val s = _state.value
+        if (s.exploreLoading) return
+        if (!force && System.currentTimeMillis() - s.exploreRefreshMillis < 3 * 3600_000L) return
+        _state.update { it.copy(exploreLoading = true) }
+        viewModelScope.launch {
+            try {
+                val items = repo.refreshExplore()
+                _state.update {
+                    it.copy(explore = items, exploreRefreshMillis = store.exploreRefreshMillis, predictions = store.predictions)
+                }
+            } catch (e: Exception) {
+                _state.update { it.copy(message = "Explore failed: ${e.message}") }
+            } finally {
+                _state.update { it.copy(exploreLoading = false) }
             }
         }
     }

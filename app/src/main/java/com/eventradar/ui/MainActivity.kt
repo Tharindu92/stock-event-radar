@@ -14,6 +14,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -69,7 +70,7 @@ fun RadarTheme(content: @Composable () -> Unit) {
 }
 
 private enum class Tab(val title: String) {
-    UPCOMING("Upcoming"), WATCHLIST("Watchlist"), SETTINGS("Settings")
+    UPCOMING("Upcoming"), EXPLORE("Explore"), WATCHLIST("Watchlist"), SETTINGS("Settings")
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -103,10 +104,11 @@ fun RadarApp(vm: RadarViewModel = viewModel()) {
             TopAppBar(
                 title = { Text("Event Radar") },
                 actions = {
-                    if (state.loading) {
+                    val onExplore = Tab.entries[tab] == Tab.EXPLORE
+                    if (if (onExplore) state.exploreLoading else state.loading) {
                         CircularProgressIndicator(Modifier.padding(12.dp))
                     } else {
-                        IconButton(onClick = { vm.refresh() }) {
+                        IconButton(onClick = { if (onExplore) vm.refreshExplore() else vm.refresh() }) {
                             Icon(Icons.Default.Refresh, contentDescription = "Refresh")
                         }
                     }
@@ -123,6 +125,7 @@ fun RadarApp(vm: RadarViewModel = viewModel()) {
                             Icon(
                                 when (t) {
                                     Tab.UPCOMING -> Icons.Default.DateRange
+                                    Tab.EXPLORE -> Icons.Default.Search
                                     Tab.WATCHLIST -> Icons.Default.List
                                     Tab.SETTINGS -> Icons.Default.Settings
                                 },
@@ -139,6 +142,10 @@ fun RadarApp(vm: RadarViewModel = viewModel()) {
         val modifier = Modifier.padding(padding)
         when (Tab.entries[tab]) {
             Tab.UPCOMING -> UpcomingScreen(state, modifier)
+            Tab.EXPLORE -> {
+                LaunchedEffect(Unit) { vm.refreshExplore(force = false) }
+                ExploreScreen(state, onWatch = vm::addSymbol, modifier = modifier)
+            }
             Tab.WATCHLIST -> WatchlistScreen(state, vm::addSymbol, vm::removeSymbol, modifier)
             Tab.SETTINGS -> SettingsScreen(
                 state,

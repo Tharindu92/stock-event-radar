@@ -167,6 +167,15 @@ class Store(context: Context) {
         get() = runCatching { decodeItems(prefs.getString("last_items", "[]")!!) }.getOrDefault(emptyList())
         set(value) = prefs.edit().putString("last_items", encodeItems(value)).apply()
 
+    /** Explore tab: big companies you don't follow that report soon. */
+    var exploreItems: List<RadarItem>
+        get() = runCatching { decodeItems(prefs.getString("explore_items", "[]")!!) }.getOrDefault(emptyList())
+        set(value) = prefs.edit().putString("explore_items", encodeItems(value)).apply()
+
+    var exploreRefreshMillis: Long
+        get() = prefs.getLong("explore_refresh", 0L)
+        set(value) = prefs.edit().putLong("explore_refresh", value).apply()
+
     var lastRefreshMillis: Long
         get() = prefs.getLong("last_refresh", 0L)
         set(value) = prefs.edit().putLong("last_refresh", value).apply()
