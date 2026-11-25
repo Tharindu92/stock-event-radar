@@ -89,7 +89,7 @@ class ClaudePredictor(apiKey: String) {
         .putAdditionalProperty("additionalProperties", JsonValue.from(false))
         .build()
 
-    private fun userPrompt(
+    internal fun userPrompt(
         e: EarningsEvent,
         stats: MoveStats?,
         headlines: List<Headline>,
@@ -117,7 +117,8 @@ class ClaudePredictor(apiKey: String) {
         if (stats == null || stats.history.isEmpty()) appendLine("- unknown")
         stats?.history?.forEach { m ->
             val before = m.runUpPct?.let { " (the ${MoveCalculator.RUN_UP_DAYS} trading days before: %+.1f%%)".format(it) } ?: ""
-            appendLine("- ${m.reportDate.format(MONTH)}: %+.1f%%$before".format(m.changePct))
+            // Format the move on its own: [before] already contains "%" and must not be formatted again.
+            appendLine("- ${m.reportDate.format(MONTH)}: " + "%+.1f%%".format(m.changePct) + before)
         }
         appendLine()
 
@@ -165,7 +166,7 @@ class ClaudePredictor(apiKey: String) {
                 ).joinToString(", ").let { if (it.isEmpty()) "" else " [$it]" }
                 appendLine(
                     "- ${p.symbol} ${p.reportDate.format(MONTH)}$context: guessed ${if (p.up) "UP" else "DOWN"} " +
-                        "(${p.confidence}%) -> actual %+.1f%% ($mark)".format(p.actualPct)
+                        "(${p.confidence}%%) -> actual %+.1f%% ($mark)".format(p.actualPct)
                 )
             }
             val avgConf = resolved.map { it.confidence }.average()

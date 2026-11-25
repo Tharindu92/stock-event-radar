@@ -1,0 +1,45 @@
+package com.eventradar.data
+
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.LocalDate
+import java.time.LocalDateTime
+
+/** Builds a full prompt offline (no API call), so a broken format string fails here, not on the phone. */
+class PromptTest {
+    private val event = EarningsEvent("RBRK", "Rubrik", LocalDate.parse("2026-11-30"), Timing.AFTER_CLOSE, "$-0.32", "$22,934,089,700")
+    private val stats = MoveStats(
+        avgMovePct = 9.0, maxMovePct = 14.0, samples = 2,
+        history = listOf(
+            PastMove(LocalDate.parse("2026-09-08"), -7.2, runUpPct = 3.2),
+            PastMove(LocalDate.parse("2026-06-09"), 14.0, runUpPct = null),
+        ),
+    )
+    private val runUp = RunUp(9.9, LocalDate.parse("2026-11-18"), 70.1, LocalDateTime.parse("2026-11-25T16:00"), live = false)
+
+    @Test
+    fun promptWithRunUpsInTheHistory() {
+        val text = ClaudePredictor("test-key").userPrompt(event, stats, emptyList(), emptyList(), runUp, 5, null)
+        assertTrue(text, text.contains("- Sep 2026: -7.2% (the 5 trading days before: +3.2%)"))
+        assertTrue(text, text.contains("- Jun 2026: +14.0%"))
+        assertTrue(text, text.contains("This is an EARLY guess"))
+    }
+
+    @Test
+    fun promptWithScoredGuessesInTheTrackRecord() {
+        val scored = Prediction(
+            symbol = "SYM", name = "Symbotic", reportDate = LocalDate.parse("2026-11-23"), timing = Timing.AFTER_CLOSE,
+            reactionDay = LocalDate.parse("2026-11-24"), up = false, confidence = 55, reasoning = "", headlines = emptyList(),
+            createdAtMillis = 0, actualPct = 6.9, runUpPct = 14.8,
+        )
+        val text = ClaudePredictor("test-key").userPrompt(event, stats, emptyList(), listOf(scored), runUp, 1, null)
+        assertTrue(text, text.contains("guessed DOWN (55%) -> actual +6.9% (wrong)"))
+    }
+
+    @Test
+    fun promptForAEuropeanStock() {
+        val e = EarningsEvent("RHM.DE", "Rheinmetall", LocalDate.parse("2026-11-05"), Timing.UNKNOWN, "16.14", null)
+        val text = ClaudePredictor("test-key").userPrompt(e, stats, emptyList(), emptyList(), null, 1, null)
+        assertTrue(text, text.contains("listed on Xetra"))
+    }
+}
