@@ -243,16 +243,16 @@ private fun CalibrationSection(predictions: List<Prediction>) {
     }
     com.eventradar.data.Calibration.brier(predictions)?.let { brier ->
         Text(
-            "Brier score %.3f (always saying 50%% = 0.250; lower is better, confident mistakes cost the most)"
-                .format(brier),
+            "Brier score %.3f (always saying 50%% = %.3f; lower is better, confident mistakes cost the most)"
+                .format(brier, 0.25),
             style = small, modifier = Modifier.padding(top = 4.dp),
         )
     }
     Text(
-        "\"Always up\": stocks rose after 52%% of past reports. \"Base rates\": up, except down after a 10%%+ " +
+        ("\"Always up\": stocks rose after 52%% of past reports. \"Base rates\": up, except down after a 10%%+ " +
             "rise in the week before. With $n results, luck alone can move a hit rate by about " +
-            "±%.0f points, so differences smaller than that mean nothing yet."
-                .format(com.eventradar.data.Calibration.marginPct(n)),
+            "±%.0f points, so differences smaller than that mean nothing yet.")
+            .format(com.eventradar.data.Calibration.marginPct(n)),
         style = MaterialTheme.typography.labelSmall, color = hint,
         modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
     )
