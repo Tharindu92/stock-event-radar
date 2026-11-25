@@ -88,6 +88,34 @@ class Store(context: Context) {
             prefs.edit().putString("predictions", arr.toString()).apply()
         }
 
+    // --- Claude usage per month (newest first) ---
+    var usage: List<MonthUsage>
+        get() = runCatching {
+            val arr = JSONArray(prefs.getString("usage", "[]"))
+            (0 until arr.length()).map {
+                val o = arr.getJSONObject(it)
+                MonthUsage(
+                    java.time.YearMonth.parse(o.getString("m")), o.getInt("c"), o.getInt("bg"),
+                    o.getLong("in"), o.getLong("out"),
+                )
+            }
+        }.getOrDefault(emptyList())
+        set(value) {
+            val arr = JSONArray()
+            value.forEach {
+                arr.put(
+                    JSONObject().put("m", it.month.toString()).put("c", it.calls).put("bg", it.backgroundCalls)
+                        .put("in", it.inputTokens).put("out", it.outputTokens)
+                )
+            }
+            prefs.edit().putString("usage", arr.toString()).apply()
+        }
+
+    @Synchronized
+    fun recordUsage(background: Boolean, inputTokens: Long, outputTokens: Long) {
+        usage = Usage.add(usage, java.time.YearMonth.now(), background, inputTokens, outputTokens)
+    }
+
     /** Background guesses on big companies you don't follow (on by default once a key is set). */
     var backgroundGuesses: Boolean
         get() = prefs.getBoolean("bg_guesses", true)

@@ -11,7 +11,15 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
 
-data class AiGuess(val up: Boolean, val confidence: Int, val reasoning: String, val keyHeadlines: List<String>)
+data class AiGuess(
+    val up: Boolean,
+    val confidence: Int,
+    val reasoning: String,
+    val keyHeadlines: List<String>,
+    /** Tokens billed for this call, for the cost display. */
+    val inputTokens: Long = 0,
+    val outputTokens: Long = 0,
+)
 
 /**
  * Asks Claude for an experimental up/down guess on an earnings reaction, based on recent
@@ -52,6 +60,8 @@ class ClaudePredictor(apiKey: String) {
             confidence = json.getInt("confidence").coerceIn(50, 95),
             reasoning = json.getString("reasoning"),
             keyHeadlines = (0 until (keys?.length() ?: 0)).map { keys!!.getString(it) },
+            inputTokens = response.usage().inputTokens(),
+            outputTokens = response.usage().outputTokens(),
         )
     }
 

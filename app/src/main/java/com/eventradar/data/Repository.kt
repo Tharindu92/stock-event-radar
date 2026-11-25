@@ -252,6 +252,7 @@ class Repository(context: Context) {
                 val guess = withRetry {
                     predictor.predict(e, item.stats, headlines, existing + added, item.runUp, item.daysUntil, earlier)
                 }
+                store.recordUsage(background = false, guess.inputTokens, guess.outputTokens)
                 added += Prediction(
                     symbol = e.symbol, name = e.name, reportDate = e.date, timing = e.timing,
                     reactionDay = e.reactionDay, up = guess.up, confidence = guess.confidence,
@@ -296,6 +297,7 @@ class Repository(context: Context) {
                 val guess = withRetry {
                     predictor.predict(e, stats, headlines, existing + added, runUp, daysUntil, earlier)
                 }
+                store.recordUsage(background = true, guess.inputTokens, guess.outputTokens)
                 added += Prediction(
                     symbol = e.symbol, name = e.name, reportDate = e.date, timing = e.timing,
                     reactionDay = e.reactionDay, up = guess.up, confidence = guess.confidence,

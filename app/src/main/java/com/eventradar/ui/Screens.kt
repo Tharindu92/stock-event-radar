@@ -306,6 +306,45 @@ private fun EventCard(
 private val dayMonth = java.time.format.DateTimeFormatter.ofPattern("EEE d MMM", java.util.Locale.ENGLISH)
 
 /** "📈 Before the report: +20.5% in 5 trading days" plus a warning when the run-up is big. */
+/** Claude calls, tokens and estimated cost: this month (with a projection) and last month. */
+@Composable
+private fun UsageCard(usage: List<com.eventradar.data.MonthUsage>) {
+    val today = java.time.LocalDate.now()
+    val thisMonth = java.time.YearMonth.from(today)
+    val monthName = java.time.format.DateTimeFormatter.ofPattern("MMMM", java.util.Locale.ENGLISH)
+    val rows = listOf(thisMonth, thisMonth.minusMonths(1))
+        .map { m -> usage.firstOrNull { it.month == m } ?: com.eventradar.data.MonthUsage(m) }
+    androidx.compose.material3.OutlinedCard(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+        Column(Modifier.padding(12.dp)) {
+            Text("AI usage", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            rows.forEach { u ->
+                val title = if (u.month == thisMonth) "This month (${u.month.format(monthName)})" else u.month.format(monthName)
+                Text(title, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
+                Text(
+                    if (u.calls == 0) "No AI guesses."
+                    else "%d guesses (%d your stocks, %d background) · %,d tokens in / %,d out · ≈ %s"
+                        .format(
+                            u.calls, u.calls - u.backgroundCalls, u.backgroundCalls,
+                            u.inputTokens, u.outputTokens, usd(u.costUsd),
+                        ) + (u.projectedUsd(today)?.let { " · on pace for ≈ ${usd(it)}" } ?: ""),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            Text(
+                "Estimated from Claude Haiku list prices (\$%.2f in / \$%.2f out per million tokens). "
+                    .format(com.eventradar.data.Usage.INPUT_USD_PER_MTOK, com.eventradar.data.Usage.OUTPUT_USD_PER_MTOK) +
+                    "Counted from this app version on; your Anthropic console shows the exact bill.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 6.dp),
+            )
+        }
+    }
+}
+
+/** Small amounts need more digits: $0.004, $0.12, $1.80. */
+private fun usd(v: Double): String = if (v < 0.1) "\$%.3f".format(v) else "\$%.2f".format(v)
+
 @Composable
 private fun RunUpLine(r: com.eventradar.data.RunUp, exchange: com.eventradar.data.Exchange) {
     Column(Modifier.padding(top = 6.dp)) {
@@ -602,6 +641,7 @@ fun SettingsScreen(
             }
             Switch(checked = state.backgroundGuesses, onCheckedChange = onBackgroundGuesses)
         }
+        UsageCard(state.usage)
 
         HorizontalDivider(Modifier.padding(vertical = 8.dp))
         Text("Notifications", style = MaterialTheme.typography.titleMedium)

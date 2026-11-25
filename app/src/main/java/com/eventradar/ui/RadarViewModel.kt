@@ -28,6 +28,8 @@ data class UiState(
     /** Last 4 characters of the saved key, so you can see which key is stored without showing it. */
     val claudeKeyHint: String = "",
     val backgroundGuesses: Boolean = true,
+    /** Claude usage per month, newest first. */
+    val usage: List<com.eventradar.data.MonthUsage> = emptyList(),
     val explore: List<RadarItem> = emptyList(),
     val exploreRefreshMillis: Long = 0,
     val exploreLoading: Boolean = false,
@@ -53,6 +55,7 @@ class RadarViewModel(app: Application) : AndroidViewModel(app) {
             claudeConfigured = store.claudeKey.isNotBlank(),
             claudeKeyHint = store.claudeKey.takeLast(4),
             backgroundGuesses = store.backgroundGuesses,
+            usage = store.usage,
             explore = store.exploreItems,
             exploreRefreshMillis = store.exploreRefreshMillis,
         )
@@ -81,6 +84,7 @@ class RadarViewModel(app: Application) : AndroidViewModel(app) {
                     it.copy(
                         items = result.items,
                         warnings = result.warnings,
+                        usage = store.usage,
                         lastRefreshMillis = store.lastRefreshMillis,
                         holdings = store.portfolioHoldings,
                         predictions = store.predictions,
