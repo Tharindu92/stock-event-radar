@@ -136,6 +136,20 @@ data class RefreshResult(
     val warnings: List<String>,
 )
 
+/**
+ * Unscored guesses follow later news about their report's time: a guess made while the time was
+ * "not announced" assumed a reaction on the report day; if the company then says "after the
+ * close", the reaction (and the score) is the next trading day.
+ */
+fun updateTimings(predictions: List<Prediction>, events: List<EarningsEvent>): List<Prediction> {
+    val known = events.filter { it.timing != Timing.UNKNOWN }.associateBy { "${it.symbol}|${it.date}" }
+    return predictions.map { p ->
+        val e = known[p.eventKey]
+        if (p.resolved || e == null || e.timing == p.timing) p
+        else p.copy(timing = e.timing, reactionDay = e.reactionDay)
+    }
+}
+
 fun nextWeekday(date: LocalDate): LocalDate {
     var d = date.plusDays(1)
     while (d.dayOfWeek == DayOfWeek.SATURDAY || d.dayOfWeek == DayOfWeek.SUNDAY) d = d.plusDays(1)

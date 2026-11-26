@@ -43,6 +43,16 @@ class Repository(context: Context) {
         private val guessLock = Any()
     }
 
+    /** See [updateTimings]. */
+    private fun syncGuessTimings(events: List<EarningsEvent>) = synchronized(guessLock) {
+        val all = store.predictions
+        val updated = updateTimings(all, events)
+        if (updated != all) {
+            android.util.Log.i("EventRadar", "Report times updated for ${updated.filter { it !in all }.joinToString { it.symbol }}")
+            store.predictions = updated
+        }
+    }
+
     /** Saves one guess unless a guess with the same key exists already. */
     private fun saveGuess(p: Prediction): Boolean {
         val all = store.predictions
@@ -170,6 +180,7 @@ class Repository(context: Context) {
                 )
             }
 
+        syncGuessTimings(everyone + events)
         val scoreWarnings = mutableListOf<String>()
         scorePredictions(scoreWarnings)
         makePredictions(items, warnings)
