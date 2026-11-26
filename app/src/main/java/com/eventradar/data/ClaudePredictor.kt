@@ -106,6 +106,11 @@ class ClaudePredictor(apiKey: String) {
             )
         }
         appendLine("Earnings report: ${e.date.format(DAY)}, ${e.timing.label}. The market reacts on ${e.reactionDay.format(DAY)}.")
+        val now = runUp?.let { e.exchange.price(it.price) + if (it.live) " (live)" else " (last close)" } ?: "the current price"
+        appendLine(
+            "QUESTION: will the close on ${e.reactionDay.format(DAY)} be above $now? " +
+                "Everything until then counts: moves in the days before the report as well as the reaction to it."
+        )
         if (earlier == null && daysBefore >= 2) {
             appendLine("This is an EARLY guess, $daysBefore days before the report. You will make an updated guess the day before.")
         }
@@ -164,9 +169,23 @@ class ClaudePredictor(apiKey: String) {
                     "early guess".takeIf { p.early },
                     p.runUpPct?.let { "run-up before %+.1f%%".format(it) },
                 ).joinToString(", ").let { if (it.isEmpty()) "" else " [$it]" }
+                val guessed = "guessed ${if (p.up) "UP" else "DOWN"} (${p.confidence}%)"
+                // Formatted piece by piece: the texts above already contain '%'.
+                val outcome = if (p.sinceGuessPct != null) {
+                    "%+.1f%%".format(p.sinceGuessPct) + " from your guess to the reaction close ($mark); " +
+                        "the report day alone " + "%+.1f%%".format(p.actualPct)
+                } else {
+                    "reaction day " + "%+.1f%%".format(p.actualPct) + " ($mark)"
+                }
+                appendLine("- ${p.symbol} ${p.reportDate.format(MONTH)}$context: $guessed -> $outcome")
+            }
+            val missedMoves = resolved.count {
+                it.sinceGuessPct != null && it.actualPct != null && it.correct == false && (it.actualPct >= 0) == it.up
+            }
+            if (missedMoves > 0) {
                 appendLine(
-                    "- ${p.symbol} ${p.reportDate.format(MONTH)}$context: guessed ${if (p.up) "UP" else "DOWN"} " +
-                        "(${p.confidence}%%) -> actual %+.1f%% ($mark)".format(p.actualPct)
+                    "$missedMoves of these were right about the report day but wrong overall: the price moved " +
+                        "against you before the report. Weigh the run-up into the report, not only the report itself."
                 )
             }
             val avgConf = resolved.map { it.confidence }.average()
@@ -193,11 +212,13 @@ class ClaudePredictor(apiKey: String) {
             and are scored honestly against what actually happens.
 
             Given recent headlines, past earnings reactions and your own track record, guess whether the
-            stock's close on the reaction day will be UP or DOWN versus the previous close.
+            stock's close on the reaction day will be UP or DOWN versus the price now (given in the question).
+            The guess is scored on that whole stretch: a rally or drop in the days before the report counts
+            just as much as the reaction to the report. About half of the move usually happens before the report.
 
             Guidelines:
-            - Start from the measured base rates you are given, not from a feeling. Direction after earnings
-              is close to a coin flip: about 52% up overall. Most news is already priced in before the report.
+            - Start from the measured base rates you are given, not from a feeling. The direction is close to a
+              coin flip: about 52-54% up. Most news is already priced in before the report.
             - A strong run-up into earnings raises the bar (after a 10%+ week only ~49% rose); a sharp fall
               lowers it (~55% rose). Good results can still produce a drop.
             - Distinguish confirmed facts from rumours ("reportedly", "sources say") and opinion pieces.

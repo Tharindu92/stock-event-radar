@@ -23,5 +23,6 @@ class BaseRatesTest {
         val text = BaseRates.promptText(r)
         assertTrue(text, text.contains("For this stock's run-up (+20.5%): 49.0% up in 2,535 similar reports."))
         assertTrue(BaseRates.promptText(null).contains("52.3% of reaction days closed up"))
+        assertTrue(BaseRates.promptText(null).contains("53.6% up, average move ±6.6%"))
     }
 }

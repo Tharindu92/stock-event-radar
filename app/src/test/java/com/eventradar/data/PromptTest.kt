@@ -33,7 +33,14 @@ class PromptTest {
             createdAtMillis = 0, actualPct = 6.9, runUpPct = 14.8,
         )
         val text = ClaudePredictor("test-key").userPrompt(event, stats, emptyList(), listOf(scored), runUp, 1, null)
-        assertTrue(text, text.contains("guessed DOWN (55%) -> actual +6.9% (wrong)"))
+        assertTrue(text, text.contains("guessed DOWN (55%) -> reaction day +6.9% (wrong)"))
+        assertTrue(text, text.contains("QUESTION: will the close on Tue 1 Dec 2026 be above \$70.10 (last close)?"))
+
+        // scored from the guess: right about the report day, wrong overall (DELL)
+        val dell = scored.copy(symbol = "DELL", up = true, actualPct = 0.6, priceAtGuess = 334.91, sinceGuessPct = -11.3)
+        val t2 = ClaudePredictor("test-key").userPrompt(event, stats, emptyList(), listOf(dell), runUp, 1, null)
+        assertTrue(t2, t2.contains("guessed UP (55%) -> -11.3% from your guess to the reaction close (wrong); the report day alone +0.6%"))
+        assertTrue(t2, t2.contains("1 of these were right about the report day but wrong overall"))
     }
 
     @Test
