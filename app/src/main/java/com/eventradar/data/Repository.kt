@@ -12,6 +12,17 @@ import java.time.temporal.ChronoUnit
 class Repository(context: Context) {
     val store = Store(context.applicationContext)
 
+    init {
+        // Lets network calls wait for the connection to come back (see NetworkGate).
+        val connectivity = context.applicationContext.getSystemService(android.net.ConnectivityManager::class.java)
+        NetworkGate.isOnline = {
+            val caps = connectivity?.getNetworkCapabilities(connectivity.activeNetwork)
+            caps != null &&
+                caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        }
+    }
+
     /** Dates are US market dates, because the calendar is for US listings. */
     private fun marketToday(): LocalDate = LocalDate.now(NEW_YORK)
 
@@ -159,8 +170,15 @@ class Repository(context: Context) {
                 )
             }
 
-        scorePredictions(warnings)
+        val scoreWarnings = mutableListOf<String>()
+        scorePredictions(scoreWarnings)
         makePredictions(items, warnings)
+        if (scoreWarnings.isNotEmpty()) {
+            // A second chance at the end of the run: the connection is often back by now.
+            scoreWarnings.clear()
+            scorePredictions(scoreWarnings)
+        }
+        warnings += scoreWarnings
         if (background && store.backgroundGuesses) {
             if (everyone.isEmpty()) noteBackgroundRun("skipped: the US calendar could not be loaded")
             else makeBackgroundPredictions(everyone, watched, today, warnings)

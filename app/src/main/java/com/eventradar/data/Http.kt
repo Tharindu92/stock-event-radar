@@ -45,9 +45,10 @@ object Http {
         execute(Request.Builder().url(url).post(json.toRequestBody("application/json".toMediaType())), emptyMap())
 
     /**
-     * Phones lose DNS / connectivity for a few seconds now and then (and Android briefly caches
-     * the failed lookup), so network errors are retried twice with a growing pause.
-     * HTTP errors (4xx/5xx) are not retried.
+     * Phones lose DNS / connectivity now and then, especially right after locking or unlocking
+     * (and Android briefly caches the failed lookup). A network error is retried up to three times:
+     * after a short pause, and once [NetworkGate] sees a working connection again (it waits up to
+     * a minute). HTTP errors (4xx/5xx) are answers from the server and are not retried.
      */
     private fun execute(builder: Request.Builder, headers: Map<String, String>): String {
         var attempt = 0
@@ -57,11 +58,12 @@ object Http {
             } catch (e: IOException) {
                 if (e is HttpException || attempt >= RETRY_PAUSES_MS.size) throw e
                 Thread.sleep(RETRY_PAUSES_MS[attempt++])
+                if (!NetworkGate.await()) throw e // still offline: give up on this call
             }
         }
     }
 
-    private val RETRY_PAUSES_MS = longArrayOf(2_000, 5_000)
+    private val RETRY_PAUSES_MS = longArrayOf(2_000, 5_000, 10_000)
 
     private fun executeOnce(builder: Request.Builder, headers: Map<String, String>): String {
         val request = builder
