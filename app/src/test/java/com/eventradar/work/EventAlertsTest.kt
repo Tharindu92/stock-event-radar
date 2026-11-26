@@ -61,6 +61,16 @@ class EventAlertsTest {
     }
 
     @Test
+    fun resultIsScoredFromTheGuess() {
+        // DELL: guessed UP at $334.91 on 23 Nov; fell to $297.06 by the 25 Nov close, the report day itself +0.6%
+        val scored = dellGuess.copy(actualPct = 0.6, priceAtGuess = 334.91, sinceGuessPct = -11.3)
+        assertEquals(false, scored.correct)
+        val r = EventAlerts.due(emptyList(), listOf(scored), emptySet(), t("2026-11-25T16:40")).single()
+        assertEquals("✗ DELL -11.3% since the AI guess: wrong", r.title)
+        assertTrue(r.text, r.text.contains("Report day alone: +0.6%"))
+    }
+
+    @Test
     fun rallyAlertOnlyWhenBigAndBeforeTheReport() {
         val history = com.eventradar.data.MoveStats(
             8.0, 12.0, 2,

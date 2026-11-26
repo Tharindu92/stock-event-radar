@@ -78,8 +78,13 @@ fun AiGuessSection(p: Prediction) {
                 Text("• $it", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 2.dp))
             }
         }
-        val result = p.actualPct?.let {
-            "Result: actual %+.1f%% on %s → %s".format(it, p.reactionDay.format(SHORT), if (p.correct == true) "✓ right" else "✗ wrong")
+        val verdict = if (p.correct == true) "✓ right" else "✗ wrong"
+        val result = if (p.sinceGuessPct != null && p.priceAtGuess != null) {
+            "Result: " + "%+.1f%%".format(p.sinceGuessPct) + " from the guess (" + p.exchange.price(p.priceAtGuess) +
+                ") to the " + p.reactionDay.format(SHORT) + " close → " + verdict +
+                ". Report day alone: " + "%+.1f%%".format(p.actualPct) + "."
+        } else p.actualPct?.let {
+            "Result: actual %+.1f%% on %s → %s".format(it, p.reactionDay.format(SHORT), verdict)
         } ?: "Result: scored after the market closes on ${p.reactionDay.format(SHORT)} " +
             "(${com.eventradar.data.MarketTime.scoredText(p.reactionDay, exchange = p.exchange)} your time)"
         Text(
@@ -153,7 +158,8 @@ fun ScorecardSheet(predictions: List<Prediction>, onDismiss: () -> Unit) {
             }
             Text(
                 "Background = guesses on the largest US companies reporting each day, to build a track record faster. " +
-                    "No notifications for those.",
+                    "No notifications for those. A guess is scored on the move from the price when it was made " +
+                    "(\"Since\") to the reaction day's close, so a rally or drop before the report counts.",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 6.dp, bottom = 12.dp),
@@ -163,7 +169,7 @@ fun ScorecardSheet(predictions: List<Prediction>, onDismiss: () -> Unit) {
                 Header("Stock", Modifier.weight(1f))
                 Header("Report", Modifier.weight(1.3f))
                 Header("Guess", Modifier.weight(1.2f), TextAlign.End)
-                Header("Actual", Modifier.weight(1f), TextAlign.End)
+                Header("Since", Modifier.weight(1f), TextAlign.End)
                 Header("", Modifier.weight(0.4f), TextAlign.End)
             }
             HorizontalDivider()
@@ -179,8 +185,8 @@ fun ScorecardSheet(predictions: List<Prediction>, onDismiss: () -> Unit) {
                         color = if (p.up) UP_COLOR else DOWN_COLOR, textAlign = TextAlign.End,
                     )
                     Text(
-                        p.actualPct?.let { "%+.1f%%".format(it) } ?: "…", Modifier.weight(1f),
-                        color = p.actualPct?.let { if (it >= 0) UP_COLOR else DOWN_COLOR }
+                        p.scoredPct?.let { "%+.1f%%".format(it) } ?: "…", Modifier.weight(1f),
+                        color = p.scoredPct?.let { if (it >= 0) UP_COLOR else DOWN_COLOR }
                             ?: MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.End,
                     )

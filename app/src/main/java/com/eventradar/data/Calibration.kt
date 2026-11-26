@@ -37,7 +37,7 @@ object Calibration {
     /** The AI next to two free rules, on the same reports. */
     fun benchmarks(predictions: List<Prediction>): List<Benchmark> {
         val scored = predictions.filter { it.resolved }
-        val wentUp = scored.map { it.actualPct!! >= 0 }
+        val wentUp = scored.map { it.scoredPct!! >= 0 }
         return listOf(
             Benchmark("AI", scored.count { it.correct == true }, scored.size),
             Benchmark("Always up", wentUp.count { it }, scored.size),
@@ -59,7 +59,7 @@ object Calibration {
         if (scored.isEmpty()) return null
         return scored.map { p ->
             val pUp = if (p.up) p.confidence / 100.0 else 1 - p.confidence / 100.0
-            val outcome = if (p.actualPct!! >= 0) 1.0 else 0.0
+            val outcome = if (p.scoredPct!! >= 0) 1.0 else 0.0
             (pUp - outcome) * (pUp - outcome)
         }.average()
     }

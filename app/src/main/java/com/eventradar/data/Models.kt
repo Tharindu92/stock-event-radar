@@ -93,7 +93,8 @@ data class EarlyMove(
 
 /**
  * An AI guess made BEFORE an earnings report, later scored against the real move.
- * [actualPct] is the reaction-day close-to-close change once known.
+ * It is scored on [sinceGuessPct]: from the price when the guess was made to the reaction day's
+ * close, so a rally or drop before the report counts too. [actualPct] is the reaction day alone.
  */
 data class Prediction(
     val symbol: String,
@@ -113,6 +114,10 @@ data class Prediction(
     val runUpPct: Double? = null,
     /** A background guess on a big company you don't follow (see BackgroundGuesses). */
     val background: Boolean = false,
+    /** Price when the guess was made (live price or last close), in the stock's currency. */
+    val priceAtGuess: Double? = null,
+    /** Change from [priceAtGuess] to the reaction day's close, in %. */
+    val sinceGuessPct: Double? = null,
 ) {
     val exchange: Exchange get() = Exchange.of(symbol)
 
@@ -120,7 +125,10 @@ data class Prediction(
     val key get() = if (early) "$eventKey|early" else eventKey
     val eventKey get() = "$symbol|$reportDate"
     val resolved get() = actualPct != null
-    val correct: Boolean? get() = actualPct?.let { (it >= 0) == up }
+
+    /** The move the guess is scored on: since the guess; the reaction day only if no guess price is known. */
+    val scoredPct: Double? get() = sinceGuessPct ?: actualPct
+    val correct: Boolean? get() = scoredPct?.let { (it >= 0) == up }
 }
 
 data class RefreshResult(

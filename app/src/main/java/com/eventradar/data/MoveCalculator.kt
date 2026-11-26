@@ -67,6 +67,22 @@ object MoveCalculator {
     private fun change(from: Double, to: Double) = (to / from - 1.0) * 100.0
 
     /**
+     * The price at a past moment [at] (exchange time), from daily closes: before the [open] it is
+     * the previous close; during or after the session, that day's close (an approximation for a
+     * moment during trading). For guesses saved before their price was recorded.
+     */
+    fun priceAt(closes: List<DailyClose>, at: java.time.LocalDateTime, open: java.time.LocalTime): Double? {
+        val day = at.toLocalDate()
+        val sorted = closes.sortedBy { it.date }
+        return if (at.toLocalTime().isBefore(open)) sorted.lastOrNull { it.date < day }?.close
+        else sorted.lastOrNull { it.date <= day }?.close
+    }
+
+    /** % change from [base] to the close on [day], or null if that close isn't in the data yet. */
+    fun changeSince(closes: List<DailyClose>, base: Double, day: LocalDate): Double? =
+        closes.firstOrNull { it.date == day }?.close?.let { change(base, it) }
+
+    /**
      * The run-up into an upcoming report: from the close [RUN_UP_DAYS] trading days ago to the
      * last close before the reaction day. While today's session is open (and today is before the
      * reaction day), the [live] price stands in for today's close. Times are US Eastern.

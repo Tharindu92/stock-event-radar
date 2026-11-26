@@ -98,10 +98,16 @@ object EventAlerts {
             if (p.reactionDay.isBefore(nowNy.toLocalDate().minusDays(3))) continue
             val early = guesses.firstOrNull { it.early && it !== p }
                 ?.let { " Early guess ${if (it.up) "▲" else "▼"} ${it.confidence}% ${if (it.correct == true) "✓" else "✗"}." } ?: ""
-            alerts += Alert(
+            val mark = if (p.correct == true) "✓" else "✗"
+            val verdict = if (p.correct == true) "right" else "wrong"
+            alerts += if (p.sinceGuessPct != null) Alert(
                 key = "result|$eventKey",
-                title = "${if (p.correct == true) "✓" else "✗"} ${p.symbol} closed %+.1f%%: AI guess %s"
-                    .format(p.actualPct, if (p.correct == true) "right" else "wrong"),
+                title = "$mark ${p.symbol} " + "%+.1f%%".format(p.sinceGuessPct) + " since the AI guess: $verdict",
+                text = "AI guessed ${dir(p.up)} · ${p.confidence}%. Report day alone: " + "%+.1f%%".format(p.actualPct) +
+                    ".$early Track record: $right of ${scored.size} right.",
+            ) else Alert(
+                key = "result|$eventKey",
+                title = "$mark ${p.symbol} closed " + "%+.1f%%".format(p.actualPct) + ": AI guess $verdict",
                 text = "AI guessed ${dir(p.up)} · ${p.confidence}%.$early Track record: $right of ${scored.size} right.",
             )
         }

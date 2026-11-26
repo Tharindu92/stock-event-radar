@@ -279,6 +279,7 @@ class Repository(context: Context) {
                     createdAtMillis = System.currentTimeMillis(),
                     early = early,
                     runUpPct = item.runUp?.pct,
+                    priceAtGuess = item.runUp?.price,
                 )
                 if (saveGuess(p)) added += p
             } catch (ex: Exception) {
@@ -324,6 +325,7 @@ class Repository(context: Context) {
                     headlines = guess.keyHeadlines.ifEmpty { headlines.take(3).map { it.title } },
                     createdAtMillis = System.currentTimeMillis(),
                     runUpPct = runUp?.pct,
+                    priceAtGuess = runUp?.price,
                     background = true,
                     early = early,
                 )
@@ -355,24 +357,41 @@ class Repository(context: Context) {
         block()
     }
 
-    /** Fills in the real reaction-day move for guesses whose reaction day has closed. */
-    private fun scorePredictions(warnings: MutableList<String>) {
+    /**
+     * Scores guesses whose reaction day has closed: the move from the price at the guess to the
+     * reaction day's close (what counts), plus the reaction day alone. Guesses saved before the
+     * guess price was recorded get it from the daily closes; this also rescores them.
+     */
+    private fun scorePredictions(warnings: MutableList<String>) = synchronized(guessLock) {
         val all = store.predictions
         val now = ZonedDateTime.now(NEW_YORK)
+        val today = now.toLocalDate()
         var changed = false
+        val closesBySymbol = mutableMapOf<String, List<DailyClose>>()
         val updated = all.map { p ->
             val closed = now.isAfter(p.exchange.closeNy(p.reactionDay).plusMinutes(30).atZone(NEW_YORK))
-            if (p.resolved || !closed) return@map p
+            val done = p.resolved && p.sinceGuessPct != null
+            // Old results without a guess price: only try to fill them in for a few weeks.
+            val tooOld = p.resolved && p.reactionDay.isBefore(today.minusDays(60))
+            if (!closed || done || tooOld) return@map p
             try {
-                val closes = pricesFor(p.symbol, years = 1)
-                MoveCalculator.changeOn(closes, p.reactionDay)
-                    ?.let { changed = true; p.copy(actualPct = it) } ?: p
+                val closes = closesBySymbol.getOrPut(p.symbol) { pricesFor(p.symbol, years = 1) }
+                val actual = p.actualPct ?: MoveCalculator.changeOn(closes, p.reactionDay) ?: return@map p
+                val guessedAt = java.time.Instant.ofEpochMilli(p.createdAtMillis).atZone(p.exchange.zone).toLocalDateTime()
+                val base = p.priceAtGuess ?: MoveCalculator.priceAt(closes, guessedAt, p.exchange.open)
+                val since = base?.let { MoveCalculator.changeSince(closes, it, p.reactionDay) }
+                changed = true
+                p.copy(actualPct = actual, priceAtGuess = base, sinceGuessPct = since)
             } catch (ex: Exception) {
                 warnings += "Could not score ${p.symbol}: ${ex.message}"
                 p
             }
         }
-        if (changed) store.predictions = updated
+        if (changed) {
+            // Keep guesses saved in the meantime; replace only the ones scored here.
+            val byKey = updated.associateBy { it.key }
+            store.predictions = store.predictions.map { byKey[it.key] ?: it }
+        }
     }
 
     /** Daily closes: Nasdaq for US stocks, Yahoo for European ones. */
