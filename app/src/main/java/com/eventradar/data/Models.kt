@@ -60,6 +60,8 @@ data class RadarItem(
     val earlyMove: EarlyMove? = null,
     /** How much the price moved in the days before the report (the "rally"). */
     val runUp: RunUp? = null,
+    /** The reaction day's close-to-close move, once that day has closed. */
+    val reactionPct: Double? = null,
 )
 
 /**

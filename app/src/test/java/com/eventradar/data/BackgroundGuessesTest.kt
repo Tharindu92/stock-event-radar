@@ -69,6 +69,13 @@ class BackgroundGuessesTest {
         )
         val list = BackgroundGuesses.explore(events, setOf("OWN"), LocalDate.parse("2026-11-25"))
         assertEquals(listOf("RBRK", "BHP", "MRVL"), list.map { it.symbol })
+
+        // a report from yesterday evening stays on its reaction day, then drops off
+        val dell = ev("DELL", "2026-11-24", Timing.AFTER_CLOSE, 212)
+        val early = ev("ADI", "2026-11-24", Timing.BEFORE_OPEN, 183)
+        val wed = BackgroundGuesses.explore(listOf(dell, early), emptySet(), LocalDate.parse("2026-11-25"))
+        assertEquals(listOf("DELL"), wed.map { it.symbol })
+        assertEquals(emptyList<String>(), BackgroundGuesses.explore(listOf(dell), emptySet(), LocalDate.parse("2026-11-26")).map { it.symbol })
     }
 
     @Test

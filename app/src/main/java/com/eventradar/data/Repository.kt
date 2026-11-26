@@ -177,6 +177,7 @@ class Repository(context: Context) {
                     inPortfolio = event.symbol in owned,
                     earlyMove = closes?.let { earlyMoveFor(event, it, t212Prices[event.symbol]) },
                     runUp = closes?.let { runUpFor(event, it) },
+                    reactionPct = closes?.let { reactionFor(event, it) },
                 )
             }
 
@@ -242,7 +243,8 @@ class Repository(context: Context) {
     suspend fun refreshExplore(): List<RadarItem> = withContext(Dispatchers.IO) {
         val today = marketToday()
         val watched = store.portfolioHoldings.mapNotNull { it.symbol }.toSet() + store.watchlist
-        val events = (0L..7L).map { today.plusDays(it) }
+        // From a few days back: a report from Friday evening reacts on Monday.
+        val events = (-3L..7L).map { today.plusDays(it) }
             .filter { it.dayOfWeek != DayOfWeek.SATURDAY && it.dayOfWeek != DayOfWeek.SUNDAY }
             .flatMap { day -> runCatching { NasdaqApi.earningsOn(day) }.getOrDefault(emptyList()) }
         val items = BackgroundGuesses.explore(events, watched, today).map { e ->
@@ -253,6 +255,8 @@ class Repository(context: Context) {
                 daysUntil = ChronoUnit.DAYS.between(today, e.date).toInt(),
                 inPortfolio = false,
                 runUp = runUpFor(e, closes),
+                earlyMove = earlyMoveFor(e, closes, null),
+                reactionPct = reactionFor(e, closes),
             )
         }
         store.exploreItems = items
@@ -432,6 +436,12 @@ class Repository(context: Context) {
     } catch (ex: Exception) {
         android.util.Log.w("EventRadar", "Prices for $symbol failed", ex)
         emptyList()
+    }
+
+    /** The reaction day's move, once that day has closed (null before). */
+    private fun reactionFor(e: EarningsEvent, closes: List<DailyClose>): Double? {
+        val closed = ZonedDateTime.now(NEW_YORK).isAfter(e.exchange.closeNy(e.reactionDay).plusMinutes(30).atZone(NEW_YORK))
+        return if (closed) MoveCalculator.changeOn(closes, e.reactionDay) else null
     }
 
     /** The rally (or slide) into the report, using the live price while the market is open. */

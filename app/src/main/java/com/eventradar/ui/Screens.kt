@@ -266,6 +266,22 @@ private fun EventCard(
             )
             item.runUp?.let { RunUpLine(it, e.exchange) }
             item.earlyMove?.let { EarlyMoveLine(it, e.reactionDay) }
+            item.reactionPct?.let { pct ->
+                Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Reacted: ", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        "%+.1f%%".format(pct),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (pct >= 0) UP else DOWN,
+                    )
+                    Text(
+                        " on ${e.reactionDay.format(dayMonth)} (close vs. the day before)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
             Spacer(Modifier.padding(top = 6.dp))
             val s = item.stats
             if (s != null) {
@@ -299,9 +315,23 @@ private fun EventCard(
                 )
             }
             predictions.forEach { AiGuessLine(it) }
+            if (predictions.isEmpty() && tooLateToGuess(e)) {
+                Text(
+                    "🤖 No AI guess: too late for a fair one. Guesses are only made before the results " +
+                        "could be known (by midnight before a morning report).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
         }
     }
 }
+
+/** The guess deadline for this report has passed (see guessDeadlineNy). */
+private fun tooLateToGuess(e: com.eventradar.data.EarningsEvent): Boolean =
+    !java.time.ZonedDateTime.now(com.eventradar.data.MarketTime.NEW_YORK).toLocalDateTime()
+        .isBefore(com.eventradar.data.guessDeadlineNy(e.date, e.timing, e.exchange))
 
 private val dayMonth = java.time.format.DateTimeFormatter.ofPattern("EEE d MMM", java.util.Locale.ENGLISH)
 

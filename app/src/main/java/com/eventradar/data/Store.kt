@@ -265,6 +265,7 @@ class Store(context: Context) {
                 o.put("em_pct", it.pct).put("em_price", it.price).put("em_pre", it.preMarket)
                     .put("em_at", it.asOf.toString()).put("em_on", it.overnight)
             }
+            item.reactionPct?.let { o.put("rx", it) }
             arr.put(o)
         }
         return arr.toString()
@@ -294,6 +295,7 @@ class Store(context: Context) {
                     o.getDouble("ru_pct"), LocalDate.parse(o.getString("ru_from")), o.getDouble("ru_price"),
                     java.time.LocalDateTime.parse(o.getString("ru_at")), o.getBoolean("ru_live"),
                 ) else null,
+                reactionPct = if (o.has("rx")) o.getDouble("rx") else null,
             )
         }
     }

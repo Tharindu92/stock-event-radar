@@ -60,7 +60,8 @@ object BackgroundGuesses {
      */
     fun explore(events: List<EarningsEvent>, watched: Set<String>, today: java.time.LocalDate, days: Long = 7): List<EarningsEvent> =
         events
-            .filter { it.symbol !in watched && !it.date.isBefore(today) && !it.date.isAfter(today.plusDays(days)) }
+            // Kept until the reaction day, so yesterday's after-close report still shows how it reacted.
+            .filter { it.symbol !in watched && !it.reactionDay.isBefore(today) && !it.date.isAfter(today.plusDays(days)) }
             .filter { (marketCap(it) ?: 0.0) >= MIN_MARKET_CAP }
             .distinctBy { it.symbol to it.date }
             .groupBy { it.date }
