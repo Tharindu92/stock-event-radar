@@ -68,11 +68,11 @@ class Store(context: Context) {
                     runUpPct = if (o.has("runUp")) o.getDouble("runUp") else null,
                     background = o.optBoolean("bg"),
                 )
-            }
+            }.distinctBy { it.key } // older versions could save the same guess twice
         }.getOrDefault(emptyList())
         set(value) {
             val arr = JSONArray()
-            value.forEach { p ->
+            value.distinctBy { it.key }.forEach { p ->
                 val o = JSONObject()
                     .put("symbol", p.symbol).put("name", p.name)
                     .put("reportDate", p.reportDate.toString()).put("timing", p.timing.name)

@@ -23,6 +23,21 @@ class Repository(context: Context) {
 
         /** The early AI guess is made this many days (or fewer, but at least 2) before the report. */
         const val EARLY_GUESS_DAYS = 7
+
+        /**
+         * Only one guess run at a time per app process. Android can stop an hourly run and start
+         * the next while the old one's network calls still finish; without this both saved the
+         * same guesses (VEEV was guessed five times).
+         */
+        private val guessLock = Any()
+    }
+
+    /** Saves one guess unless a guess with the same key exists already. */
+    private fun saveGuess(p: Prediction): Boolean {
+        val all = store.predictions
+        if (all.any { it.key == p.key }) return false
+        store.predictions = all + p
+        return true
     }
 
     /** Pulls Trading 212 holdings (if a key is set) with their US or European symbols. */
@@ -225,9 +240,9 @@ class Repository(context: Context) {
      * the run-up and the latest news. Only before the report is published: a guess made after
      * the numbers are out would be cheating.
      */
-    private fun makePredictions(items: List<RadarItem>, warnings: MutableList<String>) {
+    private fun makePredictions(items: List<RadarItem>, warnings: MutableList<String>) = synchronized(guessLock) {
         val key = store.claudeKey
-        if (key.isBlank()) return
+        if (key.isBlank()) return@synchronized
         val existing = store.predictions
         val done = existing.map { it.key }.toSet()
         val now = ZonedDateTime.now(NEW_YORK)
@@ -243,7 +258,7 @@ class Repository(context: Context) {
                 else -> null
             }
         }
-        if (due.isEmpty()) return
+        if (due.isEmpty()) return@synchronized
 
         val predictor = ClaudePredictor(key)
         val added = mutableListOf<Prediction>()
@@ -256,7 +271,7 @@ class Repository(context: Context) {
                     predictor.predict(e, item.stats, headlines, existing + added, item.runUp, item.daysUntil, earlier)
                 }
                 store.recordUsage(background = false, guess.inputTokens, guess.outputTokens)
-                added += Prediction(
+                val p = Prediction(
                     symbol = e.symbol, name = e.name, reportDate = e.date, timing = e.timing,
                     reactionDay = e.reactionDay, up = guess.up, confidence = guess.confidence,
                     reasoning = guess.reasoning,
@@ -265,6 +280,7 @@ class Repository(context: Context) {
                     early = early,
                     runUpPct = item.runUp?.pct,
                 )
+                if (saveGuess(p)) added += p
             } catch (ex: Exception) {
                 android.util.Log.w("EventRadar", "AI guess for ${e.symbol} failed", ex)
                 val cause = generateSequence<Throwable>(ex) { it.cause }.last()
@@ -272,7 +288,6 @@ class Repository(context: Context) {
                     if (cause !== ex) " (cause: ${cause.javaClass.simpleName}: ${cause.message})" else ""
             }
         }
-        if (added.isNotEmpty()) store.predictions = existing + added
     }
 
     private fun makeBackgroundPredictions(
@@ -280,7 +295,7 @@ class Repository(context: Context) {
         watched: Set<String>,
         today: LocalDate,
         warnings: MutableList<String>,
-    ) {
+    ): Unit = synchronized(guessLock) {
         val key = store.claudeKey
         if (key.isBlank()) return noteBackgroundRun("skipped: no Anthropic key")
         val existing = store.predictions
@@ -302,7 +317,7 @@ class Repository(context: Context) {
                     predictor.predict(e, stats, headlines, existing + added, runUp, daysUntil, earlier)
                 }
                 store.recordUsage(background = true, guess.inputTokens, guess.outputTokens)
-                added += Prediction(
+                val p = Prediction(
                     symbol = e.symbol, name = e.name, reportDate = e.date, timing = e.timing,
                     reactionDay = e.reactionDay, up = guess.up, confidence = guess.confidence,
                     reasoning = guess.reasoning,
@@ -312,6 +327,7 @@ class Repository(context: Context) {
                     background = true,
                     early = early,
                 )
+                if (saveGuess(p)) added += p
             } catch (ex: Exception) {
                 android.util.Log.w("EventRadar", "Background guess for ${e.symbol} failed", ex)
                 val cause = generateSequence<Throwable>(ex) { it.cause }.last()
@@ -324,8 +340,6 @@ class Repository(context: Context) {
                 (if (added.isNotEmpty()) " (${added.joinToString { it.symbol + if (it.early) " early" else "" }})" else "") +
                 (firstError?.let { " · first error: $it" } ?: "")
         )
-        // Re-read: makePredictions may have saved in between.
-        if (added.isNotEmpty()) store.predictions = store.predictions + added
     }
 
     private fun noteBackgroundRun(result: String) {
