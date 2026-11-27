@@ -29,5 +29,7 @@ class PriceAtTest {
     fun changeFromTheGuessToTheReactionClose() {
         assertEquals(-11.30, MoveCalculator.changeSince(closes, 334.91, LocalDate.parse("2026-11-25"))!!, 0.01)
         assertEquals(null, MoveCalculator.changeSince(closes, 334.91, LocalDate.parse("2026-11-26")))
+        // DELL: -11.8% before the report (to the 24 Nov close), then +0.6% on the reaction day
+        assertEquals(-11.83, MoveCalculator.changeBefore(closes, 334.91, LocalDate.parse("2026-11-25"))!!, 0.01)
     }
 }

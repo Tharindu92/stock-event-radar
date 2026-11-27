@@ -69,6 +69,7 @@ class Store(context: Context) {
                     background = o.optBoolean("bg"),
                     priceAtGuess = if (o.has("pg")) o.getDouble("pg") else null,
                     sinceGuessPct = if (o.has("sg")) o.getDouble("sg") else null,
+                    beforeReportPct = if (o.has("bp")) o.getDouble("bp") else null,
                 )
             }.distinctBy { it.key } // older versions could save the same guess twice
         }.getOrDefault(emptyList())
@@ -87,6 +88,7 @@ class Store(context: Context) {
                 if (p.background) o.put("bg", true)
                 p.priceAtGuess?.let { o.put("pg", it) }
                 p.sinceGuessPct?.let { o.put("sg", it) }
+                p.beforeReportPct?.let { o.put("bp", it) }
                 arr.put(o)
             }
             prefs.edit().putString("predictions", arr.toString()).apply()

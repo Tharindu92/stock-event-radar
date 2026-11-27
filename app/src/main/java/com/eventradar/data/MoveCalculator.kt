@@ -78,6 +78,10 @@ object MoveCalculator {
         else sorted.lastOrNull { it.date <= day }?.close
     }
 
+    /** % change from [base] to the last close before [day] (the move before the reaction day). */
+    fun changeBefore(closes: List<DailyClose>, base: Double, day: LocalDate): Double? =
+        closes.sortedBy { it.date }.lastOrNull { it.date < day }?.close?.let { change(base, it) }
+
     /** % change from [base] to the close on [day], or null if that close isn't in the data yet. */
     fun changeSince(closes: List<DailyClose>, base: Double, day: LocalDate): Double? =
         closes.firstOrNull { it.date == day }?.close?.let { change(base, it) }

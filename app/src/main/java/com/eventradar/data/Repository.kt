@@ -403,7 +403,7 @@ class Repository(context: Context) {
         val closesBySymbol = mutableMapOf<String, List<DailyClose>>()
         val updated = all.map { p ->
             val closed = now.isAfter(p.exchange.closeNy(p.reactionDay).plusMinutes(30).atZone(NEW_YORK))
-            val done = p.resolved && p.sinceGuessPct != null
+            val done = p.resolved && p.sinceGuessPct != null && p.beforeReportPct != null
             // Old results without a guess price: only try to fill them in for a few weeks.
             val tooOld = p.resolved && p.reactionDay.isBefore(today.minusDays(60))
             if (!closed || done || tooOld) return@map p
@@ -413,8 +413,9 @@ class Repository(context: Context) {
                 val guessedAt = java.time.Instant.ofEpochMilli(p.createdAtMillis).atZone(p.exchange.zone).toLocalDateTime()
                 val base = p.priceAtGuess ?: MoveCalculator.priceAt(closes, guessedAt, p.exchange.open)
                 val since = base?.let { MoveCalculator.changeSince(closes, it, p.reactionDay) }
+                val before = base?.let { MoveCalculator.changeBefore(closes, it, p.reactionDay) }
                 changed = true
-                p.copy(actualPct = actual, priceAtGuess = base, sinceGuessPct = since)
+                p.copy(actualPct = actual, priceAtGuess = base, sinceGuessPct = since, beforeReportPct = before)
             } catch (ex: Exception) {
                 warnings += "Could not score ${p.symbol}: ${ex.message}"
                 p

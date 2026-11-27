@@ -171,13 +171,26 @@ class ClaudePredictor(apiKey: String) {
                 ).joinToString(", ").let { if (it.isEmpty()) "" else " [$it]" }
                 val guessed = "guessed ${if (p.up) "UP" else "DOWN"} (${p.confidence}%)"
                 // Formatted piece by piece: the texts above already contain '%'.
-                val outcome = if (p.sinceGuessPct != null) {
+                val outcome = if (p.sinceGuessPct != null && p.beforeReportPct != null) {
+                    "%+.1f%%".format(p.beforeReportPct) + " before the report, then " + "%+.1f%%".format(p.actualPct) +
+                        " on the reaction day = " + "%+.1f%%".format(p.sinceGuessPct) + " overall ($mark)"
+                } else if (p.sinceGuessPct != null) {
                     "%+.1f%%".format(p.sinceGuessPct) + " from your guess to the reaction close ($mark); " +
                         "the report day alone " + "%+.1f%%".format(p.actualPct)
                 } else {
                     "reaction day " + "%+.1f%%".format(p.actualPct) + " ($mark)"
                 }
                 appendLine("- ${p.symbol} ${p.reportDate.format(MONTH)}$context: $guessed -> $outcome")
+            }
+            // Early vs final guess on the same report: did updating help?
+            val pairs = resolved.groupBy { it.eventKey }.values.filter { g -> g.any { it.early } && g.any { !it.early } }
+            if (pairs.isNotEmpty()) {
+                val changedMind = pairs.filter { g -> g.first { it.early }.up != g.first { !it.early }.up }
+                val betterAfter = changedMind.count { g -> g.first { !it.early }.correct == true }
+                appendLine(
+                    "Early vs final guesses: ${pairs.size} report(s) had both; you changed direction on " +
+                        "${changedMind.size}, and the change was right $betterAfter time(s)."
+                )
             }
             val missedMoves = resolved.count {
                 it.sinceGuessPct != null && it.actualPct != null && it.correct == false && (it.actualPct >= 0) == it.up

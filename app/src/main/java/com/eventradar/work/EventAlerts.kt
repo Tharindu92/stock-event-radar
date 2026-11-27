@@ -103,7 +103,9 @@ object EventAlerts {
             alerts += if (p.sinceGuessPct != null) Alert(
                 key = "result|$eventKey",
                 title = "$mark ${p.symbol} " + "%+.1f%%".format(p.sinceGuessPct) + " since the AI guess: $verdict",
-                text = "AI guessed ${dir(p.up)} · ${p.confidence}%. Report day alone: " + "%+.1f%%".format(p.actualPct) +
+                text = "AI guessed ${dir(p.up)} · ${p.confidence}%." +
+                    (p.beforeReportPct?.let { " Before the report " + "%+.1f%%".format(it) + ", report day " }
+                        ?: " Report day alone: ") + "%+.1f%%".format(p.actualPct) +
                     ".$early Track record: $right of ${scored.size} right.",
             ) else Alert(
                 key = "result|$eventKey",

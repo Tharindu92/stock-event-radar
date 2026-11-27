@@ -81,8 +81,9 @@ fun AiGuessSection(p: Prediction) {
         val verdict = if (p.correct == true) "✓ right" else "✗ wrong"
         val result = if (p.sinceGuessPct != null && p.priceAtGuess != null) {
             "Result: " + "%+.1f%%".format(p.sinceGuessPct) + " from the guess (" + p.exchange.price(p.priceAtGuess) +
-                ") to the " + p.reactionDay.format(SHORT) + " close → " + verdict +
-                ". Report day alone: " + "%+.1f%%".format(p.actualPct) + "."
+                ") to the " + p.reactionDay.format(SHORT) + " close → " + verdict + "." +
+                (p.beforeReportPct?.let { " Before the report " + "%+.1f%%".format(it) + "," } ?: "") +
+                " reaction day " + "%+.1f%%".format(p.actualPct) + "."
         } else p.actualPct?.let {
             "Result: actual %+.1f%% on %s → %s".format(it, p.reactionDay.format(SHORT), verdict)
         } ?: "Result: scored after the market closes on ${p.reactionDay.format(SHORT)} " +

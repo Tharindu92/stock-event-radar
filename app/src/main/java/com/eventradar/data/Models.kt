@@ -120,6 +120,11 @@ data class Prediction(
     val priceAtGuess: Double? = null,
     /** Change from [priceAtGuess] to the reaction day's close, in %. */
     val sinceGuessPct: Double? = null,
+    /**
+     * The part of [sinceGuessPct] before the report: from [priceAtGuess] to the last close before
+     * the reaction day. The rest is the reaction day itself ([actualPct]).
+     */
+    val beforeReportPct: Double? = null,
 ) {
     val exchange: Exchange get() = Exchange.of(symbol)
 

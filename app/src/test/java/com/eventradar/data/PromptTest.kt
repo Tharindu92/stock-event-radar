@@ -40,6 +40,17 @@ class PromptTest {
         val dell = scored.copy(symbol = "DELL", up = true, actualPct = 0.6, priceAtGuess = 334.91, sinceGuessPct = -11.3)
         val t2 = ClaudePredictor("test-key").userPrompt(event, stats, emptyList(), listOf(dell), runUp, 1, null)
         assertTrue(t2, t2.contains("guessed UP (55%) -> -11.3% from your guess to the reaction close (wrong); the report day alone +0.6%"))
+
+        // with the split: before the report, then the reaction day
+        val split = dell.copy(beforeReportPct = -11.8)
+        val t3 = ClaudePredictor("test-key").userPrompt(event, stats, emptyList(), listOf(split), runUp, 1, null)
+        assertTrue(t3, t3.contains("guessed UP (55%) -> -11.8% before the report, then +0.6% on the reaction day = -11.3% overall (wrong)"))
+
+        // early UP, final DOWN on the same report, final right
+        val early = split.copy(early = true)
+        val final = split.copy(up = false, sinceGuessPct = -2.0)
+        val t4 = ClaudePredictor("test-key").userPrompt(event, stats, emptyList(), listOf(early, final), runUp, 1, null)
+        assertTrue(t4, t4.contains("1 report(s) had both; you changed direction on 1, and the change was right 1 time(s)."))
         assertTrue(t2, t2.contains("1 of these were right about the report day but wrong overall"))
     }
 
