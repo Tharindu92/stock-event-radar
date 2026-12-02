@@ -13,10 +13,21 @@ object NewsApi {
     private val dateRegex = Regex("<pubDate>(.*?)</pubDate>")
     private val suffix = Regex("(,?\\s+(Inc\\.?|Corp\\.?|Corporation|Ltd\\.?|plc|Co\\.?|Holdings|N\\.V\\.|S\\.A\\.))+$", RegexOption.IGNORE_CASE)
 
-    fun headlines(companyName: String, symbol: String, days: Int = 7, max: Int = 25): List<Headline> {
+    /**
+     * Headlines of the last [days] days, or, with [around], of the days around that date
+     * (the day before until the day after), e.g. to explain a move that happened last week.
+     */
+    fun headlines(
+        companyName: String,
+        symbol: String,
+        days: Int = 7,
+        max: Int = 25,
+        around: java.time.LocalDate? = null,
+    ): List<Headline> {
         val name = companyName.replace(suffix, "").trim()
         val ticker = if (Exchange.of(symbol).isUs) symbol else symbol.substringBeforeLast('.') // RHM.DE -> RHM
-        val query = "\"$name\" OR \"$ticker stock\" when:${days}d"
+        val window = around?.let { "after:${it.minusDays(1)} before:${it.plusDays(2)}" } ?: "when:${days}d"
+        val query = "\"$name\" OR \"$ticker stock\" $window"
         val url = "https://news.google.com/rss/search?q=" + URLEncoder.encode(query, "UTF-8") +
             "&hl=en-US&gl=US&ceid=US:en"
         return parse(Http.get(url, mapOf("Accept" to "application/rss+xml"))).take(max)

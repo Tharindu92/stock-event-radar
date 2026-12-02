@@ -125,7 +125,7 @@ class Store(context: Context) {
     // --- Big moves of your stocks (newest first) ---
     var bigMoves: List<BigMove>
         get() = runCatching {
-            val arr = JSONArray(prefs.getString("big_moves", "[]"))
+            val arr = JSONArray(prefs.getString("big_moves_v2", "[]"))
             (0 until arr.length()).map {
                 val o = arr.getJSONObject(it)
                 val h = o.optJSONArray("h") ?: JSONArray()
@@ -152,7 +152,7 @@ class Store(context: Context) {
                 m.after20?.let { o.put("a20", it) }
                 arr.put(o)
             }
-            prefs.edit().putString("big_moves", arr.toString()).apply()
+            prefs.edit().putString("big_moves_v2", arr.toString()).remove("big_moves").apply()
         }
 
     // --- Notification inbox (newest first) ---

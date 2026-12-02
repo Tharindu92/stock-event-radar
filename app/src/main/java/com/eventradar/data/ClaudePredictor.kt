@@ -88,7 +88,7 @@ class ClaudePredictor(apiKey: String) {
             appendLine("Move on ${day.format(DAY)}: " + "%+.1f%%".format(movePct) + " vs the previous close.")
             marketPct?.let { appendLine("The whole US market (S&P 500) that day: " + "%+.1f%%".format(it)) }
             appendLine()
-            appendLine("Headlines from the last 2 days (newest first):")
+            appendLine("Headlines from the day before until the day after the move (newest first):")
             if (headlines.isEmpty()) appendLine("- none found")
             headlines.forEach { h -> appendLine("- " + (h.published?.format(DAY_SHORT)?.let { "[$it] " } ?: "") + h.title) }
         }

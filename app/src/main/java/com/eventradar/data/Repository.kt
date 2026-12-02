@@ -113,7 +113,8 @@ class Repository(context: Context) {
 
         val found = watched.flatMap { s ->
             val closes = prices[s] ?: return@flatMap emptyList()
-            BigMoves.detect(s, names[s] ?: s, closes, reportDays[s].orEmpty(), market = spy)
+            // 3 trading days: the earnings window above (3 calendar days back) always covers them.
+            BigMoves.detect(s, names[s] ?: s, closes, reportDays[s].orEmpty(), lookback = 3, market = spy)
         }
         val today = marketToday()
         var moves = BigMoves.merge(store.bigMoves, found, today)
@@ -128,7 +129,7 @@ class Repository(context: Context) {
                 m.key to try {
                     if (predictor == null) m.copy(reason = "Reason not checked (no Anthropic key).")
                     else {
-                        val headlines = withRetry { NewsApi.headlines(m.name, m.symbol, days = 2) }
+                        val headlines = withRetry { NewsApi.headlines(m.name, m.symbol, around = m.date) }
                         val r = withRetry { predictor.explainMove(m.symbol, m.name, m.date, m.movePct, m.marketPct, headlines) }
                         store.recordUsage(background = true, r.inputTokens, r.outputTokens)
                         m.copy(reason = r.reason, category = r.category, headlines = r.keyHeadlines)
