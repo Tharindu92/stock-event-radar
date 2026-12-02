@@ -66,6 +66,8 @@ object Notifier {
                 NotificationManagerCompat.from(context).notify(a.key.hashCode(), n)
             }
         }
+        val now = System.currentTimeMillis()
+        store.addToInbox(due.map { com.eventradar.data.InboxEntry(it.key, it.title, it.text, now) })
         store.alertKeys = EventAlerts.prune(already + due.map { it.key }, nowNy.toLocalDate())
     }
 
@@ -77,7 +79,23 @@ object Notifier {
         val already = store.notifiedKeys
         val due = items.filter { it.daysUntil in 0..2 }
         val fresh = if (force) due else due.filter { key(it) !in already }
-        if (fresh.isEmpty() || !canNotify(context)) return
+        if (fresh.isEmpty()) return
+        // The inbox gets the heads-up even when Android notifications are off.
+        store.addToInbox(
+            fresh.map { item ->
+                com.eventradar.data.InboxEntry(
+                    key = "upcoming|" + key(item),
+                    title = "Earnings coming: ${item.event.symbol}",
+                    text = "${item.event.symbol} ${whenText(item)}" +
+                        (item.stats?.let { " · typical move ±%.1f%%".format(it.avgMovePct) } ?: ""),
+                    timeMillis = System.currentTimeMillis(),
+                )
+            }
+        )
+        if (!canNotify(context)) {
+            store.notifiedKeys = already + fresh.map(::key)
+            return
+        }
 
         val lines = fresh.map { item ->
             val move = item.stats?.let { " · typical ±%.1f%%".format(it.avgMovePct) } ?: ""

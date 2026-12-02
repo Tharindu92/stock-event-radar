@@ -31,6 +31,8 @@ data class UiState(
     /** Claude usage per month, newest first. */
     val usage: List<com.eventradar.data.MonthUsage> = emptyList(),
     val lastBackgroundRun: String = "",
+    /** Notifications the app sent, newest first (the bell in the top bar). */
+    val inbox: List<com.eventradar.data.InboxEntry> = emptyList(),
     /** Prices loaded for charts in the AI record, by symbol. */
     val charts: Map<String, List<com.eventradar.data.DailyClose>> = emptyMap(),
     val explore: List<RadarItem> = emptyList(),
@@ -60,6 +62,7 @@ class RadarViewModel(app: Application) : AndroidViewModel(app) {
             backgroundGuesses = store.backgroundGuesses,
             usage = store.usage,
             lastBackgroundRun = store.lastBackgroundRun,
+            inbox = store.inbox,
             explore = store.exploreItems,
             exploreRefreshMillis = store.exploreRefreshMillis,
         )
@@ -70,7 +73,18 @@ class RadarViewModel(app: Application) : AndroidViewModel(app) {
      * Called whenever the app comes to the foreground. Refreshes when the data is older than
      * 1 hour, or when saved cards come from an older app version without per-report history.
      */
+    /** Picks up what the hourly check saved while the app was closed (new guesses, notifications). */
+    fun reloadSaved() = _state.update {
+        it.copy(predictions = store.predictions, inbox = store.inbox, usage = store.usage, lastBackgroundRun = store.lastBackgroundRun)
+    }
+
+    fun markInboxRead() {
+        store.inbox = com.eventradar.data.Inbox.markAllRead(store.inbox)
+        _state.update { it.copy(inbox = store.inbox) }
+    }
+
     fun refreshIfStale() {
+        reloadSaved()
         val old = System.currentTimeMillis() - store.lastRefreshMillis > 3600_000L
         val missingHistory = _state.value.items.any { it.stats != null && it.stats.history.isEmpty() }
         if (old || missingHistory) refresh()
@@ -91,6 +105,7 @@ class RadarViewModel(app: Application) : AndroidViewModel(app) {
                         warnings = result.warnings,
                         usage = store.usage,
                         lastBackgroundRun = store.lastBackgroundRun,
+                        inbox = store.inbox,
                         lastRefreshMillis = store.lastRefreshMillis,
                         holdings = store.portfolioHoldings,
                         predictions = store.predictions,

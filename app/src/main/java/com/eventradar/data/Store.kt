@@ -122,6 +122,31 @@ class Store(context: Context) {
         usage = Usage.add(usage, java.time.YearMonth.now(), background, inputTokens, outputTokens)
     }
 
+    // --- Notification inbox (newest first) ---
+    var inbox: List<InboxEntry>
+        get() = runCatching {
+            val arr = JSONArray(prefs.getString("inbox", "[]"))
+            (0 until arr.length()).map {
+                val o = arr.getJSONObject(it)
+                InboxEntry(o.getString("k"), o.getString("t"), o.getString("x"), o.getLong("at"), o.optBoolean("r"))
+            }
+        }.getOrDefault(emptyList())
+        set(value) {
+            val arr = JSONArray()
+            value.forEach {
+                arr.put(
+                    JSONObject().put("k", it.key).put("t", it.title).put("x", it.text)
+                        .put("at", it.timeMillis).put("r", it.read)
+                )
+            }
+            prefs.edit().putString("inbox", arr.toString()).apply()
+        }
+
+    @Synchronized
+    fun addToInbox(entries: List<InboxEntry>) {
+        if (entries.isNotEmpty()) inbox = Inbox.add(inbox, entries)
+    }
+
     /** The one-time repair of stale guess prices has run (see Repository.repairGuessPrices). */
     var guessPricesRepaired: Boolean
         get() = prefs.getBoolean("pg_repair_1", false)

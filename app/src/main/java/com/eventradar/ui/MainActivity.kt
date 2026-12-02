@@ -15,6 +15,7 @@ import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.CircularProgressIndicator
@@ -42,6 +43,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -79,6 +81,8 @@ private enum class Tab(val title: String) {
 fun RadarApp(vm: RadarViewModel = viewModel()) {
     val state by vm.state.collectAsState()
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    var showInbox by remember { mutableStateOf(false) }
+    if (showInbox) InboxSheet(state.inbox, onDismiss = { showInbox = false; vm.markInboxRead() })
     val snackbar = remember { SnackbarHostState() }
 
     val notificationPermission = rememberLauncherForActivityResult(
@@ -105,6 +109,14 @@ fun RadarApp(vm: RadarViewModel = viewModel()) {
             TopAppBar(
                 title = { Text("Event Radar") },
                 actions = {
+                    val unread = com.eventradar.data.Inbox.unread(state.inbox)
+                    IconButton(onClick = { showInbox = true }) {
+                        androidx.compose.material3.BadgedBox(
+                            badge = { if (unread > 0) androidx.compose.material3.Badge { Text(if (unread > 99) "99+" else "$unread") } },
+                        ) {
+                            Icon(Icons.Default.Notifications, contentDescription = "Notifications")
+                        }
+                    }
                     val onExplore = Tab.entries[tab] == Tab.EXPLORE
                     if (if (onExplore) state.exploreLoading else state.loading) {
                         CircularProgressIndicator(Modifier.padding(12.dp))
