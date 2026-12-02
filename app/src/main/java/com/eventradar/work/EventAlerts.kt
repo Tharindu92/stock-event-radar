@@ -91,9 +91,9 @@ object EventAlerts {
 
         // 4. Result, for guesses scored in the last few days (not old history).
         // One notification per report, even when it had an early and a final guess.
-        val scored = predictions.filter { it.resolved }
+        val scored = com.eventradar.data.Calibration.perReport(predictions)
         val right = scored.count { it.correct == true }
-        for ((eventKey, guesses) in scored.filter { !it.background }.groupBy { it.eventKey }) {
+        for ((eventKey, guesses) in predictions.filter { it.resolved && !it.background }.groupBy { it.eventKey }) {
             val p = guesses.minBy { it.early } // the final guess if there is one
             if (p.reactionDay.isBefore(nowNy.toLocalDate().minusDays(3))) continue
             val early = guesses.firstOrNull { it.early && it !== p }
@@ -106,11 +106,11 @@ object EventAlerts {
                 text = "AI guessed ${dir(p.up)} · ${p.confidence}%." +
                     (p.beforeReportPct?.let { " Before the report " + "%+.1f%%".format(it) + ", report day " }
                         ?: " Report day alone: ") + "%+.1f%%".format(p.actualPct) +
-                    ".$early Track record: $right of ${scored.size} right.",
+                    ".$early Track record: $right of ${scored.size} reports right.",
             ) else Alert(
                 key = "result|$eventKey",
                 title = "$mark ${p.symbol} closed " + "%+.1f%%".format(p.actualPct) + ": AI guess $verdict",
-                text = "AI guessed ${dir(p.up)} · ${p.confidence}%.$early Track record: $right of ${scored.size} right.",
+                text = "AI guessed ${dir(p.up)} · ${p.confidence}%.$early Track record: $right of ${scored.size} reports right.",
             )
         }
         return alerts.filter { it.key !in already }

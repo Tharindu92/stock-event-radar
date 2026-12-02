@@ -55,7 +55,7 @@ class EventAlertsTest {
         val scored = dellGuess.copy(actualPct = 6.1)
         val r = EventAlerts.due(emptyList(), listOf(scored), emptySet(), t("2026-11-25T16:40")).single()
         assertEquals("✓ DELL closed +6.1%: AI guess right", r.title)
-        assertTrue(r.text.contains("1 of 1 right"))
+        assertTrue(r.text.contains("1 of 1 reports right"))
         // a result from weeks ago is history, not news
         assertTrue(EventAlerts.due(emptyList(), listOf(scored), emptySet(), t("2026-12-20T16:40")).isEmpty())
     }
@@ -111,7 +111,8 @@ class EventAlertsTest {
         val r = EventAlerts.due(emptyList(), scored, emptySet(), t("2026-11-25T16:40")).single()
         assertEquals("result|DELL|2026-11-24", r.key)
         assertEquals("✗ DELL closed -8.0%: AI guess wrong", r.title)
-        assertTrue(r.text, r.text.contains("Early guess ▼ 55% ✓") && r.text.contains("1 of 2 right"))
+        // counted once per report: the final guess was wrong
+        assertTrue(r.text, r.text.contains("Early guess ▼ 55% ✓") && r.text.contains("0 of 1 reports right"))
     }
 
     @Test

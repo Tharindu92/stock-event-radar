@@ -12,6 +12,14 @@ import kotlin.math.sqrt
  *   (0 = perfect, 0.25 = always saying 50%). Lower is better; it punishes confident mistakes.
  */
 object Calibration {
+    /**
+     * One scored result per report: the final guess, or the early one if there was no final guess.
+     * An early and a final guess on the same report share one outcome, so counting both would count
+     * the same miss (or hit) twice.
+     */
+    fun perReport(predictions: List<Prediction>): List<Prediction> =
+        predictions.filter { it.resolved }.groupBy { it.eventKey }.values.map { g -> g.minBy { it.early } }
+
     /** Confidence bands; the AI is told to stay mostly in 50–60. */
     val BANDS: List<IntRange> = listOf(50..54, 55..59, 60..64, 65..95)
 
@@ -26,7 +34,7 @@ object Calibration {
 
     /** Non-empty bands, lowest confidence first. */
     fun bands(predictions: List<Prediction>): List<Band> {
-        val scored = predictions.filter { it.resolved }
+        val scored = perReport(predictions)
         return BANDS.mapNotNull { range ->
             val inBand = scored.filter { it.confidence in range }
             if (inBand.isEmpty()) null
@@ -36,7 +44,7 @@ object Calibration {
 
     /** The AI next to two free rules, on the same reports. */
     fun benchmarks(predictions: List<Prediction>): List<Benchmark> {
-        val scored = predictions.filter { it.resolved }
+        val scored = perReport(predictions)
         val wentUp = scored.map { it.scoredPct!! >= 0 }
         return listOf(
             Benchmark("AI", scored.count { it.correct == true }, scored.size),
@@ -55,7 +63,7 @@ object Calibration {
 
     /** Mean squared error of the stated up-probability, or null without results. */
     fun brier(predictions: List<Prediction>): Double? {
-        val scored = predictions.filter { it.resolved }
+        val scored = perReport(predictions)
         if (scored.isEmpty()) return null
         return scored.map { p ->
             val pUp = if (p.up) p.confidence / 100.0 else 1 - p.confidence / 100.0

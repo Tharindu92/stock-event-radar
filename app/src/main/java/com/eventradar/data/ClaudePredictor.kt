@@ -157,12 +157,30 @@ class ClaudePredictor(apiKey: String) {
         }
         appendLine()
 
+        // Direction balance over all guesses: always saying UP is just the base rate repeated.
+        if (record.size >= 10) {
+            val ups = record.count { it.up }
+            val share = 100.0 * ups / record.size
+            if (share >= 75 || share <= 25) {
+                appendLine(
+                    "Your guesses so far: $ups of ${record.size} were UP. Repeating one direction is just the base " +
+                        "rate, and when the market turns, all those guesses fail together. Decide this stock on its " +
+                        "own evidence (news, run-up, past reactions); DOWN is a normal answer when that points down."
+                )
+                appendLine()
+            }
+        }
+
         val resolved = record.filter { it.resolved }.sortedByDescending { it.reportDate }
         if (resolved.isEmpty()) {
             appendLine("Your track record in this app: no scored guesses yet.")
         } else {
-            val correct = resolved.count { it.correct == true }
-            appendLine("Your track record in this app: $correct of ${resolved.size} correct. Recent guesses:")
+            val reports = Calibration.perReport(resolved)
+            val correct = reports.count { it.correct == true }
+            appendLine(
+                "Your track record in this app: $correct of ${reports.size} reports correct " +
+                    "(final guess counted when there were two). Recent guesses:"
+            )
             resolved.take(20).forEach { p ->
                 val mark = if (p.correct == true) "correct" else "wrong"
                 val context = listOfNotNull(
@@ -201,8 +219,8 @@ class ClaudePredictor(apiKey: String) {
                         "against you before the report. Weigh the run-up into the report, not only the report itself."
                 )
             }
-            val avgConf = resolved.map { it.confidence }.average()
-            val hit = 100.0 * correct / resolved.size
+            val avgConf = reports.map { it.confidence }.average()
+            val hit = 100.0 * correct / reports.size
             if (resolved.size >= 5 && abs(avgConf - hit) > 10) {
                 appendLine(
                     "Calibration: your average confidence was %.0f%% but your hit rate was %.0f%%. Adjust accordingly."

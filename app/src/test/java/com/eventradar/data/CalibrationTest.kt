@@ -13,13 +13,14 @@ class CalibrationTest {
         headlines = emptyList(), createdAtMillis = 0, actualPct = actual, runUpPct = runUp,
     )
 
+    // one report each (different stocks), so each counts once
     private val guesses = listOf(
         p(up = true, confidence = 52, actual = 3.0),               // right
         p(up = true, confidence = 54, actual = -1.0),              // wrong
         p(up = false, confidence = 58, actual = -4.0, runUp = 12.0), // right
         p(up = true, confidence = 70, actual = -8.0),              // wrong, and confident
         p(up = true, confidence = 55, actual = null),              // not scored yet
-    )
+    ).mapIndexed { i, g -> g.copy(symbol = "S$i") }
 
     @Test
     fun groupsByConfidence() {
@@ -48,6 +49,17 @@ class CalibrationTest {
         val expected = (0.2304 + 0.2916 + 0.1764 + 0.49) / 4
         assertEquals(expected, Calibration.brier(guesses)!!, 1e-9)
         assertEquals(0.25, Calibration.brier(listOf(p(true, 50, 1.0), p(true, 50, -1.0)))!!, 1e-9)
+    }
+
+    @Test
+    fun earlyAndFinalOnOneReportCountOnce() {
+        val early = p(up = true, confidence = 52, actual = -6.6).copy(early = true)
+        val final = p(up = true, confidence = 51, actual = -6.6)
+        val other = p(up = false, confidence = 55, actual = 3.0).copy(symbol = "Y")
+        val reports = Calibration.perReport(listOf(early, final, other))
+        assertEquals(2, reports.size)
+        assertFalse(reports.any { it.early })
+        assertEquals(2, Calibration.benchmarks(listOf(early, final, other)).first().total)
     }
 
     @Test

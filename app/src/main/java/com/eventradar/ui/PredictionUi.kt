@@ -104,13 +104,13 @@ fun AiGuessSection(p: Prediction) {
 /** "AI track record: 3 of 5 right (60%) · coin flip = 50%" */
 @Composable
 fun ScorecardLine(predictions: List<Prediction>, onClick: () -> Unit) {
-    val scored = predictions.filter { it.resolved }
-    val pending = predictions.size - scored.size
+    val scored = com.eventradar.data.Calibration.perReport(predictions)
+    val pending = predictions.count { !it.resolved }
     val text = if (scored.isEmpty()) {
         "🤖 AI track record: $pending guess(es) waiting for results ›"
     } else {
         val right = scored.count { it.correct == true }
-        "🤖 AI track record: $right of ${scored.size} right (%.0f%%) · coin flip = 50%% ›"
+        "🤖 AI track record: $right of ${scored.size} reports right (%.0f%%) · coin flip = 50%% ›"
             .format(100.0 * right / scored.size)
     }
     Text(
@@ -130,11 +130,13 @@ fun ScorecardSheet(predictions: List<Prediction>, onDismiss: () -> Unit) {
                 .verticalScroll(rememberScrollState())
         ) {
             Text("AI track record", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-            val scored = predictions.filter { it.resolved }
+            val scored = com.eventradar.data.Calibration.perReport(predictions)
+            val allScored = predictions.filter { it.resolved }
             val right = scored.count { it.correct == true }
             Text(
                 if (scored.isEmpty()) "No results yet. Each guess is scored after the market reacts."
-                else "%d of %d right (%.0f%%). A coin flip gets 50%%; you need dozens of results before this means much."
+                else ("%d of %d reports right (%.0f%%), counting the final guess when there were two. " +
+                    "A coin flip gets 50%%; you need dozens of results before this means much.")
                     .format(right, scored.size, 100.0 * right / scored.size),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -144,8 +146,8 @@ fun ScorecardSheet(predictions: List<Prediction>, onDismiss: () -> Unit) {
             val groups = listOf(
                 "Your stocks" to scored.filter { !it.background },
                 "Background (big companies)" to scored.filter { it.background },
-                "Early guesses" to scored.filter { it.early },
-                "Final guesses" to scored.filter { !it.early },
+                "Early guesses" to allScored.filter { it.early },
+                "Final guesses" to allScored.filter { !it.early },
             ).filter { it.second.isNotEmpty() }
             groups.forEach { (label, list) ->
                 val r = list.count { it.correct == true }
