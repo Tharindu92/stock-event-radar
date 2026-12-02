@@ -33,6 +33,8 @@ data class UiState(
     val lastBackgroundRun: String = "",
     /** Notifications the app sent, newest first (the bell in the top bar). */
     val inbox: List<com.eventradar.data.InboxEntry> = emptyList(),
+    /** Big moves of your stocks that weren't earnings reactions, newest first. */
+    val bigMoves: List<com.eventradar.data.BigMove> = emptyList(),
     /** Prices loaded for charts in the AI record, by symbol. */
     val charts: Map<String, List<com.eventradar.data.DailyClose>> = emptyMap(),
     val explore: List<RadarItem> = emptyList(),
@@ -63,6 +65,7 @@ class RadarViewModel(app: Application) : AndroidViewModel(app) {
             usage = store.usage,
             lastBackgroundRun = store.lastBackgroundRun,
             inbox = store.inbox,
+            bigMoves = store.bigMoves,
             explore = store.exploreItems,
             exploreRefreshMillis = store.exploreRefreshMillis,
         )
@@ -75,7 +78,10 @@ class RadarViewModel(app: Application) : AndroidViewModel(app) {
      */
     /** Picks up what the hourly check saved while the app was closed (new guesses, notifications). */
     fun reloadSaved() = _state.update {
-        it.copy(predictions = store.predictions, inbox = store.inbox, usage = store.usage, lastBackgroundRun = store.lastBackgroundRun)
+        it.copy(
+            predictions = store.predictions, inbox = store.inbox, usage = store.usage,
+            lastBackgroundRun = store.lastBackgroundRun, bigMoves = store.bigMoves,
+        )
     }
 
     fun markInboxRead() {
@@ -106,6 +112,7 @@ class RadarViewModel(app: Application) : AndroidViewModel(app) {
                         usage = store.usage,
                         lastBackgroundRun = store.lastBackgroundRun,
                         inbox = store.inbox,
+                        bigMoves = store.bigMoves,
                         lastRefreshMillis = store.lastRefreshMillis,
                         holdings = store.portfolioHoldings,
                         predictions = store.predictions,

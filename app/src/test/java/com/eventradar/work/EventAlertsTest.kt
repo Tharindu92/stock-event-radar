@@ -71,6 +71,21 @@ class EventAlertsTest {
     }
 
     @Test
+    fun bigMoveAlertOnceTheReasonIsKnown() {
+        val m = com.eventradar.data.BigMove(
+            "BE", "Bloom Energy", d("2026-12-01"), 17.3, 227.22,
+            reason = "SpaceX plans to use its fuel cells to power an AI data centre.",
+            category = com.eventradar.data.MoveCategory.PARTNERSHIP,
+        )
+        val a = EventAlerts.due(emptyList(), emptyList(), emptySet(), t("2026-12-01T15:00"), bigMoves = listOf(m)).single()
+        assertEquals("big|BE|2026-12-01", a.key)
+        assertEquals("⚡ BE +17.3% today", a.title)
+        assertTrue(a.text, a.text.startsWith("SpaceX plans") && a.text.contains("(partnership / contract)") && a.text.contains("55%"))
+        // no reason yet -> wait
+        assertTrue(EventAlerts.due(emptyList(), emptyList(), emptySet(), t("2026-12-01T15:00"), bigMoves = listOf(m.copy(reason = null))).isEmpty())
+    }
+
+    @Test
     fun rallyAlertOnlyWhenBigAndBeforeTheReport() {
         val history = com.eventradar.data.MoveStats(
             8.0, 12.0, 2,

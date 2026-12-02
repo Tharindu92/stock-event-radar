@@ -11,6 +11,15 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
 
+/** Claude's reading of a big move: one line, a category and the headlines it relied on. */
+data class MoveReason(
+    val reason: String,
+    val category: MoveCategory,
+    val keyHeadlines: List<String>,
+    val inputTokens: Long,
+    val outputTokens: Long,
+)
+
 data class AiGuess(
     val up: Boolean,
     val confidence: Int,
@@ -64,6 +73,63 @@ class ClaudePredictor(apiKey: String) {
             outputTokens = response.usage().outputTokens(),
         )
     }
+
+    /** Why did [symbol] move [movePct]% on [day]? Only from the [headlines] given. */
+    fun explainMove(
+        symbol: String,
+        name: String,
+        day: java.time.LocalDate,
+        movePct: Double,
+        marketPct: Double?,
+        headlines: List<Headline>,
+    ): MoveReason {
+        val prompt = buildString {
+            appendLine("Stock: $symbol ($name)")
+            appendLine("Move on ${day.format(DAY)}: " + "%+.1f%%".format(movePct) + " vs the previous close.")
+            marketPct?.let { appendLine("The whole US market (S&P 500) that day: " + "%+.1f%%".format(it)) }
+            appendLine()
+            appendLine("Headlines from the last 2 days (newest first):")
+            if (headlines.isEmpty()) appendLine("- none found")
+            headlines.forEach { h -> appendLine("- " + (h.published?.format(DAY_SHORT)?.let { "[$it] " } ?: "") + h.title) }
+        }
+        val params = MessageCreateParams.builder()
+            .model(MODEL)
+            .maxTokens(2000L)
+            .system(EXPLAIN_PROMPT)
+            .outputConfig(OutputConfig.builder().format(JsonOutputFormat.builder().schema(explainSchema()).build()).build())
+            .addUserMessage(prompt)
+            .build()
+        val response = client.messages().create(params)
+        val text = response.content().asSequence().mapNotNull { it.text().orElse(null)?.text() }.joinToString("")
+        val json = JSONObject(text)
+        val keys = json.optJSONArray("key_headlines")
+        return MoveReason(
+            reason = json.getString("reason"),
+            category = MoveCategory.parse(json.optString("category")),
+            keyHeadlines = (0 until (keys?.length() ?: 0)).map { keys!!.getString(it) },
+            inputTokens = response.usage().inputTokens(),
+            outputTokens = response.usage().outputTokens(),
+        )
+    }
+
+    private fun explainSchema(): JsonOutputFormat.Schema = JsonOutputFormat.Schema.builder()
+        .putAdditionalProperty("type", JsonValue.from("object"))
+        .putAdditionalProperty(
+            "properties",
+            JsonValue.from(
+                mapOf(
+                    "reason" to mapOf("type" to "string", "description" to "One short sentence, plain English"),
+                    "category" to mapOf("type" to "string", "enum" to MoveCategory.entries.map { it.name }),
+                    "key_headlines" to mapOf(
+                        "type" to "array", "items" to mapOf("type" to "string"),
+                        "description" to "Up to 2 headlines that explain the move, copied verbatim",
+                    ),
+                )
+            )
+        )
+        .putAdditionalProperty("required", JsonValue.from(listOf("reason", "category", "key_headlines")))
+        .putAdditionalProperty("additionalProperties", JsonValue.from(false))
+        .build()
 
     private fun schema(): JsonOutputFormat.Schema = JsonOutputFormat.Schema.builder()
         .putAdditionalProperty("type", JsonValue.from("object"))
@@ -236,6 +302,14 @@ class ClaudePredictor(apiKey: String) {
         private val DAY = DateTimeFormatter.ofPattern("EEE d MMM yyyy", Locale.ENGLISH)
         private val DAY_SHORT = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
         private val MONTH = DateTimeFormatter.ofPattern("MMM yyyy", Locale.ENGLISH)
+
+        private val EXPLAIN_PROMPT = """
+            You explain why a stock made a big one-day move, for a personal learning app. Use only the
+            headlines given; do not invent news. Name the concrete event (who, what) in one short sentence.
+            If several stocks in the same industry or the whole market moved for one reason (rates,
+            a sector report, a big tech selloff), use MARKET. If no headline explains the move, say so and
+            use NO_CLEAR_NEWS. RESULTS is for the company's own results or guidance.
+        """.trimIndent()
 
         private val SYSTEM_PROMPT = """
             You make experimental forecasts for a personal learning app that tests whether news and rumours

@@ -29,6 +29,11 @@ class Repository(context: Context) {
     private companion object {
         val NEW_YORK: ZoneId = ZoneId.of("America/New_York")
 
+        /** At most this many big moves get an explanation per run (one Claude call each). */
+        const val MAX_EXPLAIN_PER_RUN = 5
+
+        private val bigMoveLock = Any()
+
         /** Watch the run-up for reports up to a week away. */
         const val RUN_UP_WINDOW_DAYS = 7
 
@@ -73,6 +78,70 @@ class Repository(context: Context) {
         }
         if (repaired != all) store.predictions = repaired
         if (!failed) store.guessPricesRepaired = true
+    }
+
+    /** Big-move check on its own, for hourly runs that skip the full refresh. */
+    suspend fun checkBigMovesOnly() = withContext(Dispatchers.IO) {
+        val holdings = store.portfolioHoldings
+        val watched = holdings.mapNotNull { it.symbol }.toSet() + store.watchlist
+        checkBigMoves(watched, holdings, store.lastItems, mutableListOf())
+    }
+
+    /**
+     * Finds ±8% days of your stocks that aren't earnings reactions (one Yahoo request per 20
+     * stocks), asks Claude for the reason of new ones, and fills in what happened after.
+     */
+    private fun checkBigMoves(
+        watched: Set<String>,
+        holdings: List<Holding>,
+        items: List<RadarItem>,
+        warnings: MutableList<String>,
+    ) = synchronized(bigMoveLock) {
+        if (watched.isEmpty()) return@synchronized
+        val prices = YahooApi.spark(watched.toList() + "SPY")
+        val spy = prices["SPY"].orEmpty()
+        val names = holdings.filter { it.symbol != null }.associate { it.symbol!! to it.name } +
+            items.associate { it.event.symbol to it.event.name }
+        // Earnings reactions are covered elsewhere: the report day and the reaction day.
+        val reportDays = items.map { it.event }
+            .groupBy({ it.symbol }, { listOf(it.date, it.reactionDay) })
+            .mapValues { (_, d) -> d.flatten().toMutableSet() }.toMutableMap()
+        store.predictions.forEach { p -> reportDays.getOrPut(p.symbol) { mutableSetOf() } += listOf(p.reportDate, p.reactionDay) }
+        items.forEach { it.stats?.history?.forEach { m ->
+            reportDays.getOrPut(it.event.symbol) { mutableSetOf() } += listOf(m.reportDate, nextWeekday(m.reportDate))
+        } }
+
+        val found = watched.flatMap { s ->
+            val closes = prices[s] ?: return@flatMap emptyList()
+            BigMoves.detect(s, names[s] ?: s, closes, reportDays[s].orEmpty(), market = spy)
+        }
+        val today = marketToday()
+        var moves = BigMoves.merge(store.bigMoves, found, today)
+            .map { m -> prices[m.symbol]?.let { BigMoves.followThrough(m, it, spy) } ?: m }
+
+        // A reason for new moves: Claude reads that day's headlines.
+        val key = store.claudeKey
+        val unexplained = moves.filter { it.reason == null }.take(MAX_EXPLAIN_PER_RUN)
+        if (unexplained.isNotEmpty()) {
+            val predictor = if (key.isBlank()) null else ClaudePredictor(key)
+            val explained = unexplained.associate { m ->
+                m.key to try {
+                    if (predictor == null) m.copy(reason = "Reason not checked (no Anthropic key).")
+                    else {
+                        val headlines = withRetry { NewsApi.headlines(m.name, m.symbol, days = 2) }
+                        val r = withRetry { predictor.explainMove(m.symbol, m.name, m.date, m.movePct, m.marketPct, headlines) }
+                        store.recordUsage(background = true, r.inputTokens, r.outputTokens)
+                        m.copy(reason = r.reason, category = r.category, headlines = r.keyHeadlines)
+                    }
+                } catch (ex: Exception) {
+                    warnings += "Reason for ${m.symbol}'s move failed: ${ex.message}"
+                    m
+                }
+            }
+            moves = moves.map { explained[it.key] ?: it }
+        }
+        store.bigMoves = moves
+        android.util.Log.i("EventRadar", "Big moves: ${found.joinToString { "${it.symbol} " + "%+.1f".format(it.movePct) }}")
     }
 
     /** See [updateTimings]. */
@@ -227,6 +296,9 @@ class Repository(context: Context) {
             if (everyone.isEmpty()) noteBackgroundRun("skipped: the US calendar could not be loaded")
             else makeBackgroundPredictions(everyone, watched, today, warnings)
         }
+
+        runCatching { checkBigMoves(watched, holdings, items, warnings) }
+            .onFailure { warnings += "Big-move check failed: ${it.message}" }
 
         store.lastItems = items
         store.lastRefreshMillis = System.currentTimeMillis()

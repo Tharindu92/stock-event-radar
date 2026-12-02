@@ -23,7 +23,8 @@ class DailyCheckWorker(context: Context, params: WorkerParameters) : CoroutineWo
         val store = repo.store
         val busy = store.lastItems.any { it.daysUntil in -3..7 } || store.predictions.any { !it.resolved }
         val stale = System.currentTimeMillis() - store.lastRefreshMillis > TimeUnit.HOURS.toMillis(6)
-        val items = if (busy || stale) repo.refresh(background = true).items else store.lastItems
+        val items = if (busy || stale) repo.refresh(background = true).items
+        else store.lastItems.also { runCatching { repo.checkBigMovesOnly() } } // cheap: a few requests
         if (System.currentTimeMillis() - store.exploreRefreshMillis > TimeUnit.HOURS.toMillis(6)) {
             runCatching { repo.refreshExplore() }
         }

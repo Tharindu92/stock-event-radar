@@ -122,6 +122,39 @@ class Store(context: Context) {
         usage = Usage.add(usage, java.time.YearMonth.now(), background, inputTokens, outputTokens)
     }
 
+    // --- Big moves of your stocks (newest first) ---
+    var bigMoves: List<BigMove>
+        get() = runCatching {
+            val arr = JSONArray(prefs.getString("big_moves", "[]"))
+            (0 until arr.length()).map {
+                val o = arr.getJSONObject(it)
+                val h = o.optJSONArray("h") ?: JSONArray()
+                fun d(k: String) = if (o.has(k)) o.getDouble(k) else null
+                BigMove(
+                    symbol = o.getString("s"), name = o.getString("n"), date = LocalDate.parse(o.getString("d")),
+                    movePct = o.getDouble("m"), price = o.getDouble("p"),
+                    reason = o.optString("r").ifBlank { null },
+                    category = o.optString("c").ifBlank { null }?.let { MoveCategory.parse(it) },
+                    headlines = (0 until h.length()).map { h.getString(it) },
+                    marketPct = d("mk"), after1 = d("a1"), after5 = d("a5"), after20 = d("a20"),
+                )
+            }
+        }.getOrDefault(emptyList())
+        set(value) {
+            val arr = JSONArray()
+            value.forEach { m ->
+                val o = JSONObject().put("s", m.symbol).put("n", m.name).put("d", m.date.toString())
+                    .put("m", m.movePct).put("p", m.price).put("r", m.reason ?: "").put("c", m.category?.name ?: "")
+                    .put("h", JSONArray(m.headlines))
+                m.marketPct?.let { o.put("mk", it) }
+                m.after1?.let { o.put("a1", it) }
+                m.after5?.let { o.put("a5", it) }
+                m.after20?.let { o.put("a20", it) }
+                arr.put(o)
+            }
+            prefs.edit().putString("big_moves", arr.toString()).apply()
+        }
+
     // --- Notification inbox (newest first) ---
     var inbox: List<InboxEntry>
         get() = runCatching {

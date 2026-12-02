@@ -45,6 +45,43 @@ object YahooApi {
         }
     }
 
+    /**
+     * Daily closes for many stocks at once (Yahoo "spark", no session needed), keyed by the app's
+     * symbols. The last value is today's latest price while the market is open.
+     */
+    fun spark(symbols: List<String>, range: String = "3mo"): Map<String, List<DailyClose>> {
+        val result = mutableMapOf<String, List<DailyClose>>()
+        symbols.distinct().chunked(20).forEach { chunk ->
+            val yahoo = chunk.associateBy { if (Exchange.of(it).isUs) it.replace('.', '-') else it }
+            val url = "https://query1.finance.yahoo.com/v7/finance/spark?interval=1d&range=$range&symbols=" +
+                URLEncoder.encode(yahoo.keys.joinToString(","), "UTF-8")
+            val arr = JSONObject(Http.get(url)).optJSONObject("spark")?.optJSONArray("result") ?: return@forEach
+            for (i in 0 until arr.length()) {
+                val r = arr.optJSONObject(i) ?: continue
+                val symbol = yahoo[r.optString("symbol")] ?: continue
+                val data = r.optJSONArray("response")?.optJSONObject(0) ?: continue
+                result[symbol] = closesFrom(data)
+            }
+        }
+        return result
+    }
+
+    /** Closes from one Yahoo chart result (meta + timestamp + indicators). */
+    private fun closesFrom(result: JSONObject): List<DailyClose> {
+        val zone = runCatching {
+            ZoneId.of(result.optJSONObject("meta")?.optString("exchangeTimezoneName"))
+        }.getOrDefault(ZoneId.of("America/New_York"))
+        val timestamps = result.optJSONArray("timestamp") ?: return emptyList()
+        val closes = result.optJSONObject("indicators")?.optJSONArray("quote")?.optJSONObject(0)
+            ?.optJSONArray("close") ?: return emptyList()
+        return (0 until minOf(timestamps.length(), closes.length())).mapNotNull { i ->
+            if (closes.isNull(i)) return@mapNotNull null
+            val close = closes.optDouble(i)
+            if (close.isNaN() || close <= 0) return@mapNotNull null
+            DailyClose(Instant.ofEpochSecond(timestamps.optLong(i)).atZone(zone).toLocalDate(), close)
+        }.distinctBy { it.date }
+    }
+
     // ------------------------------------------------------------------ European stocks
 
     /**

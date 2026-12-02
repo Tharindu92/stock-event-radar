@@ -75,6 +75,10 @@ fun AiRecordScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item { SummaryCard(state.predictions, onDetails = { showDetails = true }) }
+        if (state.bigMoves.isNotEmpty()) {
+            item { SectionHeader("Big moves of your stocks (${state.bigMoves.size})") }
+            items(state.bigMoves, key = { "m" + it.key }) { BigMoveCard(it) }
+        }
         if (reports.isEmpty()) {
             item {
                 Text(
@@ -118,6 +122,52 @@ private fun SummaryCard(predictions: List<Prediction>, onDetails: () -> Unit) {
             TextButton(onClick = onDetails, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
                 Text("Details and calibration ›")
             }
+        }
+    }
+}
+
+/** A ±8% day that wasn't an earnings reaction: the reason and what happened after. */
+@Composable
+private fun BigMoveCard(m: com.eventradar.data.BigMove) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(m.symbol, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(
+                    "  " + "%+.1f%%".format(m.movePct), style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold, color = if (m.up) UP_COLOR else DOWN_COLOR,
+                )
+                Text(
+                    "  " + m.date.format(DAY) + (m.marketPct?.let { " · market " + "%+.1f%%".format(it) } ?: ""),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Text(
+                (m.reason ?: "Looking for the reason…") + (m.category?.let { " (${it.label})" } ?: ""),
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+            m.headlines.forEach {
+                Text("• $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            val after = listOfNotNull(
+                m.after1?.let { "next day " + "%+.1f%%".format(it) },
+                m.after5?.let { "5 days " + "%+.1f%%".format(it) },
+                m.after20?.let { "20 days " + "%+.1f%%".format(it) },
+            )
+            Text(
+                if (after.isEmpty()) "Since then: too early to tell"
+                else "Since then, vs the market: " + after.joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(top = 6.dp),
+            )
+            Text(
+                com.eventradar.data.BigMoves.historyText(m.movePct),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 2.dp),
+            )
         }
     }
 }

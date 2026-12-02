@@ -32,6 +32,7 @@ object EventAlerts {
         already: Set<String>,
         nowNy: LocalDateTime,
         zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
+        bigMoves: List<com.eventradar.data.BigMove> = emptyList(),
     ): List<Alert> {
         val alerts = mutableListOf<Alert>()
         val byKey = items.associateBy { "${it.event.symbol}|${it.event.date}" }
@@ -111,6 +112,17 @@ object EventAlerts {
                 key = "result|$eventKey",
                 title = "$mark ${p.symbol} closed " + "%+.1f%%".format(p.actualPct) + ": AI guess $verdict",
                 text = "AI guessed ${dir(p.up)} · ${p.confidence}%.$early Track record: $right of ${scored.size} reports right.",
+            )
+        }
+        // 5. Big moves of your stocks that aren't earnings reactions, once the reason is known.
+        for (m in bigMoves) {
+            if (m.reason == null || m.date.isBefore(nowNy.toLocalDate().minusDays(2))) continue
+            val whenText = if (m.date == nowNy.toLocalDate()) "today" else "on ${m.date.format(day)}"
+            alerts += Alert(
+                key = "big|${m.symbol}|${m.date}",
+                title = (if (m.up) "⚡ " else "🔻 ") + m.symbol + " " + "%+.1f%%".format(m.movePct) + " $whenText",
+                text = m.reason + (m.category?.let { " (${it.label})" } ?: "") + " " +
+                    com.eventradar.data.BigMoves.historyText(m.movePct),
             )
         }
         return alerts.filter { it.key !in already }
