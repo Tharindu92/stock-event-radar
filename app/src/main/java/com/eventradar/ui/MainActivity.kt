@@ -12,7 +12,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -34,7 +34,7 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.runtime.LaunchedEffect
@@ -126,7 +126,7 @@ fun RadarApp(vm: RadarViewModel = viewModel()) {
                                 when (t) {
                                     Tab.UPCOMING -> Icons.Default.DateRange
                                     Tab.EXPLORE -> Icons.Default.Search
-                                    Tab.WATCHLIST -> Icons.Default.List
+                                    Tab.WATCHLIST -> Icons.AutoMirrored.Filled.List
                                     Tab.SETTINGS -> Icons.Default.Settings
                                 },
                                 contentDescription = t.title,

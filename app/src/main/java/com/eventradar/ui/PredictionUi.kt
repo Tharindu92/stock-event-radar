@@ -23,8 +23,6 @@ import com.eventradar.data.Prediction
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private val UP_COLOR = Color(0xFF2E9E5B)
-private val DOWN_COLOR = Color(0xFFE5484D)
 private val SHORT = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
 
 private fun dirText(up: Boolean) = if (up) "▲ Up" else "▼ Down"
