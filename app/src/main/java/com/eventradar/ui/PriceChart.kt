@@ -31,6 +31,7 @@ import com.eventradar.data.Exchange
 /** Colour of the early guess mark (the final guess uses the theme's primary colour). */
 private val EARLY_COLOR = Color(0xFFF5A623)
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun PriceChart(data: ChartData, exchange: Exchange, modifier: Modifier = Modifier) {
     val measurer = rememberTextMeasurer()
@@ -39,6 +40,7 @@ fun PriceChart(data: ChartData, exchange: Exchange, modifier: Modifier = Modifie
     val finalColor = MaterialTheme.colorScheme.primary
     val label = TextStyle(fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     val markLabel = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Bold)
+    val runUpShade = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
 
     Canvas(modifier.fillMaxWidth().height(220.dp)) {
         val closes = data.closes
@@ -54,6 +56,25 @@ fun PriceChart(data: ChartData, exchange: Exchange, modifier: Modifier = Modifie
         val hi = prices.max() + pad
         fun x(i: Int) = left + i * (right - left) / (closes.size - 1)
         fun y(p: Double) = (top + (hi - p) / (hi - lo) * (bottom - top)).toFloat()
+
+        // the run-up into the next report, shaded
+        data.runUpFrom?.let { from ->
+            val to = data.reportIndex ?: closes.lastIndex
+            drawRect(
+                runUpShade, topLeft = Offset(x(from), top),
+                size = androidx.compose.ui.geometry.Size((x(to) - x(from)).coerceAtLeast(2f), bottom - top),
+            )
+            text(measurer, "run-up", x(from) + 2.dp.toPx(), top, label)
+        }
+
+        // past reports: a dotted line with "R"
+        data.pastReports.forEach { i ->
+            drawLine(
+                grid, Offset(x(i), top + 14.dp.toPx()), Offset(x(i), bottom), strokeWidth = 1.5f,
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 6f)),
+            )
+            text(measurer, "R", x(i) - 3.dp.toPx(), top, label)
+        }
 
         // price grid with labels on the right
         for (k in 0..2) {
@@ -77,6 +98,13 @@ fun PriceChart(data: ChartData, exchange: Exchange, modifier: Modifier = Modifie
             closes.forEachIndexed { i, c -> if (i == 0) moveTo(x(i), y(c.close)) else lineTo(x(i), y(c.close)) }
         }
         drawPath(path, line, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round))
+
+        // big moves that weren't earnings
+        data.bigMoves.forEach { i ->
+            val c = closes[i].close
+            drawCircle(EARLY_COLOR, 4.dp.toPx(), Offset(x(i), y(c)))
+            text(measurer, "⚡", x(i) - 5.dp.toPx(), y(c) - 20.dp.toPx(), markLabel)
+        }
 
         // the reaction day's close
         data.reactionIndex?.let { i ->
@@ -106,10 +134,17 @@ fun PriceChart(data: ChartData, exchange: Exchange, modifier: Modifier = Modifie
         val lastText = closes.last().date.format(fmt)
         text(measurer, lastText, right - measurer.measure(lastText, label).size.width, bottom + 6.dp.toPx(), label)
     }
-    Row(Modifier.padding(top = 4.dp)) {
-        Text("○ E = early guess   ", style = MaterialTheme.typography.labelSmall, color = EARLY_COLOR)
-        Text("● F = final guess   ", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-        Text("┊ results out", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    // Legend: only what this chart shows.
+    val hint = MaterialTheme.colorScheme.onSurfaceVariant
+    val parts = listOfNotNull(
+        ("○ E = early guess" to EARLY_COLOR).takeIf { data.marks.any { it.early } },
+        ("● F = final guess" to MaterialTheme.colorScheme.primary).takeIf { data.marks.any { !it.early } },
+        ("┊ results out" to hint).takeIf { data.reportIndex != null },
+        ("R = past report" to hint).takeIf { data.pastReports.isNotEmpty() },
+        ("⚡ = big move" to EARLY_COLOR).takeIf { data.bigMoves.isNotEmpty() },
+    )
+    androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 4.dp)) {
+        parts.forEach { (t, c) -> Text("$t   ", style = MaterialTheme.typography.labelSmall, color = c) }
     }
 }
 

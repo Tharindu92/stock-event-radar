@@ -20,9 +20,19 @@ import com.eventradar.data.RadarItem
 // The Explore tab: big companies reporting soon that you don't own or watch.
 
 @Composable
-fun ExploreScreen(state: UiState, onWatch: (String) -> Unit, modifier: Modifier = Modifier) {
+fun ExploreScreen(
+    state: UiState,
+    onWatch: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    onLoadChart: (String) -> Unit = {},
+) {
     var selected by remember { mutableStateOf<RadarItem?>(null) }
-    selected?.let { HistorySheet(it, state.predictionsFor(it), onDismiss = { selected = null }) }
+    selected?.let {
+        HistorySheet(
+            it, state.predictionsFor(it), onDismiss = { selected = null },
+            closes = state.charts[it.event.symbol], bigMoves = state.bigMoves, onLoadChart = onLoadChart,
+        )
+    }
     // A stock you just added moves to Upcoming after the next refresh.
     val items = state.explore.filter { it.event.symbol !in state.watchlist }
     LazyColumn(

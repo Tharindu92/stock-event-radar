@@ -28,7 +28,15 @@ import com.eventradar.data.RadarItem
 /** Bottom sheet with one stock's past earnings reactions as a table. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun HistorySheet(item: RadarItem, predictions: List<Prediction>, onDismiss: () -> Unit) {
+internal fun HistorySheet(
+    item: RadarItem,
+    predictions: List<Prediction>,
+    onDismiss: () -> Unit,
+    closes: List<com.eventradar.data.DailyClose>? = null,
+    bigMoves: List<com.eventradar.data.BigMove> = emptyList(),
+    onLoadChart: (String) -> Unit = {},
+) {
+    androidx.compose.runtime.LaunchedEffect(item.event.symbol) { onLoadChart(item.event.symbol) }
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 32.dp)
@@ -38,6 +46,28 @@ internal fun HistorySheet(item: RadarItem, predictions: List<Prediction>, onDism
                 Text(item.event.symbol, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.width(8.dp))
                 Text(item.event.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+            }
+            // 3 months of prices: past reports, big moves, the run-up and the AI's guesses
+            val chart = closes?.let {
+                com.eventradar.data.ChartData.forStock(
+                    it, item.event,
+                    pastReportDates = item.stats?.history?.map { m -> m.reportDate }.orEmpty(),
+                    guesses = predictions,
+                    bigMoveDates = bigMoves.filter { m -> m.symbol == item.event.symbol }.map { m -> m.date },
+                )
+            }
+            if (chart != null) {
+                PriceChart(chart, item.event.exchange, Modifier.padding(top = 12.dp))
+                if (chart.reactionIndex == null) {
+                    Text(
+                        "Next report ${dayText(item.event.date)} (${relativeDay(item.daysUntil)})" +
+                            if (chart.runUpFrom != null) "; the shaded part is the run-up into it." else ".",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            } else if (closes == null) {
+                Text("Loading the chart…", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 12.dp))
             }
             Text(
                 "Price move after each past earnings report (history, not a forecast)",

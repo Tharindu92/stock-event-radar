@@ -155,10 +155,10 @@ fun RadarApp(vm: RadarViewModel = viewModel()) {
     ) { padding ->
         val modifier = Modifier.padding(padding)
         when (Tab.entries[tab]) {
-            Tab.UPCOMING -> UpcomingScreen(state, modifier)
+            Tab.UPCOMING -> UpcomingScreen(state, modifier, onLoadChart = vm::loadChart)
             Tab.EXPLORE -> {
                 LaunchedEffect(Unit) { vm.refreshExplore(force = false) }
-                ExploreScreen(state, onWatch = vm::addSymbol, modifier = modifier)
+                ExploreScreen(state, onWatch = vm::addSymbol, modifier = modifier, onLoadChart = vm::loadChart)
             }
             Tab.WATCHLIST -> WatchlistScreen(state, vm::addSymbol, vm::removeSymbol, modifier)
             Tab.RECORD -> AiRecordScreen(state, onLoadChart = vm::loadChart, modifier = modifier)

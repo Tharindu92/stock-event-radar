@@ -21,10 +21,15 @@ import com.eventradar.data.RadarItem
 // The Upcoming tab: your own and watched stocks with a report in the next 2 weeks.
 
 @Composable
-fun UpcomingScreen(state: UiState, modifier: Modifier = Modifier) {
+fun UpcomingScreen(state: UiState, modifier: Modifier = Modifier, onLoadChart: (String) -> Unit = {}) {
     var selected by remember { mutableStateOf<RadarItem?>(null) }
     var showScorecard by remember { mutableStateOf(false) }
-    selected?.let { HistorySheet(it, state.predictionsFor(it), onDismiss = { selected = null }) }
+    selected?.let {
+        HistorySheet(
+            it, state.predictionsFor(it), onDismiss = { selected = null },
+            closes = state.charts[it.event.symbol], bigMoves = state.bigMoves, onLoadChart = onLoadChart,
+        )
+    }
     if (showScorecard) ScorecardSheet(state.predictions, onDismiss = { showScorecard = false })
     LazyColumn(
         modifier = modifier.fillMaxSize(),
