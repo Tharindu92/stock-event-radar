@@ -43,6 +43,38 @@ class Repository(context: Context) {
         private val guessLock = Any()
     }
 
+    /**
+     * One-time repair: guesses made over the Thanksgiving weekend 2026 saved a stale price because
+     * Nasdaq's history lacked Friday 27 Nov. A guess made outside trading hours should carry the
+     * last close; where it doesn't, the price (and any score) is recomputed.
+     */
+    private fun repairGuessPrices() {
+        val all = store.predictions
+        val closesBySymbol = mutableMapOf<String, List<DailyClose>>()
+        var failed = false
+        val repaired = all.map { p ->
+            val pg = p.priceAtGuess ?: return@map p
+            val at = java.time.Instant.ofEpochMilli(p.createdAtMillis).atZone(p.exchange.zone).toLocalDateTime()
+            if (!MoveCalculator.outsideSession(at, p.exchange.open, p.exchange.close)) return@map p
+            val closes = try {
+                closesBySymbol.getOrPut(p.symbol) { pricesFor(p.symbol, years = 1) }
+            } catch (ex: Exception) {
+                failed = true
+                return@map p
+            }
+            val right = MoveCalculator.priceAt(closes, at, p.exchange.open) ?: return@map p
+            if (kotlin.math.abs(right / pg - 1) < 0.001) return@map p
+            android.util.Log.i("EventRadar", "Guess price ${p.key}: $pg -> $right")
+            p.copy(
+                priceAtGuess = right,
+                sinceGuessPct = if (p.resolved) MoveCalculator.changeSince(closes, right, p.reactionDay) else null,
+                beforeReportPct = if (p.resolved) MoveCalculator.changeBefore(closes, right, p.reactionDay) else null,
+            )
+        }
+        if (repaired != all) store.predictions = repaired
+        if (!failed) store.guessPricesRepaired = true
+    }
+
     /** See [updateTimings]. */
     private fun syncGuessTimings(events: List<EarningsEvent>) = synchronized(guessLock) {
         val all = store.predictions
@@ -396,6 +428,7 @@ class Repository(context: Context) {
      * guess price was recorded get it from the daily closes; this also rescores them.
      */
     private fun scorePredictions(warnings: MutableList<String>) = synchronized(guessLock) {
+        if (!store.guessPricesRepaired) repairGuessPrices()
         val all = store.predictions
         val now = ZonedDateTime.now(NEW_YORK)
         val today = now.toLocalDate()
@@ -429,8 +462,26 @@ class Repository(context: Context) {
     }
 
     /** Daily closes: Nasdaq for US stocks, Yahoo for European ones. */
-    private fun pricesFor(symbol: String, years: Long): List<DailyClose> =
-        if (Exchange.of(symbol).isUs) NasdaqApi.dailyCloses(symbol, years) else YahooApi.dailyCloses(symbol, "${years}y")
+    private fun pricesFor(symbol: String, years: Long): List<DailyClose> {
+        val exchange = Exchange.of(symbol)
+        if (!exchange.isUs) return YahooApi.dailyCloses(symbol, "${years}y")
+        val closes = NasdaqApi.dailyCloses(symbol, years)
+        // Nasdaq sometimes lags behind (a missing half day): fill the last days from Yahoo.
+        val now = ZonedDateTime.now(NEW_YORK)
+        val lastComplete = if (now.toLocalDateTime().isBefore(exchange.closeNy(now.toLocalDate()))) now.toLocalDate().minusDays(1)
+        else now.toLocalDate()
+        val last = closes.maxOfOrNull { it.date } ?: return closes
+        if (!last.isBefore(previousWeekday(lastComplete))) return closes
+        val recent = runCatching { YahooApi.dailyCloses(symbol, "5d") }.getOrDefault(emptyList())
+        return MoveCalculator.fillMissingDays(closes, recent, lastComplete)
+    }
+
+    /** [day] itself if it is a weekday, else the Friday before. */
+    private fun previousWeekday(day: LocalDate): LocalDate {
+        var d = day
+        while (d.dayOfWeek == DayOfWeek.SATURDAY || d.dayOfWeek == DayOfWeek.SUNDAY) d = d.minusDays(1)
+        return d
+    }
 
     private fun recentCloses(symbol: String): List<DailyClose> = try {
         pricesFor(symbol, years = 1)

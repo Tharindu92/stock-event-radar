@@ -78,6 +78,22 @@ object MoveCalculator {
         else sorted.lastOrNull { it.date <= day }?.close
     }
 
+    /**
+     * Adds the days from [extra] that [primary] is still missing at its end, up to [lastCompleteDay]
+     * (no half-finished trading day). Nasdaq's history can lag a day or more, e.g. it had no
+     * 27 Nov 2026 (a half day) until the next Monday.
+     */
+    fun fillMissingDays(primary: List<DailyClose>, extra: List<DailyClose>, lastCompleteDay: LocalDate): List<DailyClose> {
+        val sorted = primary.sortedBy { it.date }
+        val last = sorted.lastOrNull()?.date ?: return sorted
+        return sorted + extra.filter { it.date > last && it.date <= lastCompleteDay }.sortedBy { it.date }
+    }
+
+    /** Was [at] (exchange time) outside the regular session, i.e. is the price then simply a close? */
+    fun outsideSession(at: java.time.LocalDateTime, open: java.time.LocalTime, close: java.time.LocalTime): Boolean =
+        at.dayOfWeek == java.time.DayOfWeek.SATURDAY || at.dayOfWeek == java.time.DayOfWeek.SUNDAY ||
+            at.toLocalTime().isBefore(open) || !at.toLocalTime().isBefore(close)
+
     /** % change from [base] to the last close before [day] (the move before the reaction day). */
     fun changeBefore(closes: List<DailyClose>, base: Double, day: LocalDate): Double? =
         closes.sortedBy { it.date }.lastOrNull { it.date < day }?.close?.let { change(base, it) }

@@ -122,6 +122,11 @@ class Store(context: Context) {
         usage = Usage.add(usage, java.time.YearMonth.now(), background, inputTokens, outputTokens)
     }
 
+    /** The one-time repair of stale guess prices has run (see Repository.repairGuessPrices). */
+    var guessPricesRepaired: Boolean
+        get() = prefs.getBoolean("pg_repair_1", false)
+        set(value) = prefs.edit().putBoolean("pg_repair_1", value).apply()
+
     /** Short summary of the last background-guess run, shown in Settings (logs don't survive long). */
     var lastBackgroundRun: String
         get() = prefs.getString("bg_last_run", "") ?: ""
