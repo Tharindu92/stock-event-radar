@@ -31,6 +31,8 @@ data class UiState(
     /** Claude usage per month, newest first. */
     val usage: List<com.eventradar.data.MonthUsage> = emptyList(),
     val lastBackgroundRun: String = "",
+    /** Prices loaded for charts in the AI record, by symbol. */
+    val charts: Map<String, List<com.eventradar.data.DailyClose>> = emptyMap(),
     val explore: List<RadarItem> = emptyList(),
     val exploreRefreshMillis: Long = 0,
     val exploreLoading: Boolean = false,
@@ -181,4 +183,17 @@ class RadarViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun consumeMessage() = _state.update { it.copy(message = null) }
+
+    /** Loads the prices for a chart once per app session (a few KB each). */
+    fun loadChart(symbol: String) {
+        if (symbol in _state.value.charts) return
+        viewModelScope.launch {
+            try {
+                val closes = repo.chartPrices(symbol)
+                _state.update { it.copy(charts = it.charts + (symbol to closes)) }
+            } catch (e: Exception) {
+                _state.update { it.copy(message = "Prices for $symbol failed: ${e.message}") }
+            }
+        }
+    }
 }

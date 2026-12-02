@@ -461,6 +461,9 @@ class Repository(context: Context) {
         }
     }
 
+    /** A year of daily closes for the price chart in the AI record. */
+    suspend fun chartPrices(symbol: String): List<DailyClose> = withContext(Dispatchers.IO) { pricesFor(symbol, years = 1) }
+
     /** Daily closes: Nasdaq for US stocks, Yahoo for European ones. */
     private fun pricesFor(symbol: String, years: Long): List<DailyClose> {
         val exchange = Exchange.of(symbol)

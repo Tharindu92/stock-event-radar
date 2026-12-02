@@ -16,6 +16,7 @@ import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -70,7 +71,7 @@ fun RadarTheme(content: @Composable () -> Unit) {
 }
 
 private enum class Tab(val title: String) {
-    UPCOMING("Upcoming"), EXPLORE("Explore"), WATCHLIST("Watchlist"), SETTINGS("Settings")
+    UPCOMING("Upcoming"), EXPLORE("Explore"), WATCHLIST("Watchlist"), RECORD("AI record"), SETTINGS("Settings")
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -127,6 +128,7 @@ fun RadarApp(vm: RadarViewModel = viewModel()) {
                                     Tab.UPCOMING -> Icons.Default.DateRange
                                     Tab.EXPLORE -> Icons.Default.Search
                                     Tab.WATCHLIST -> Icons.AutoMirrored.Filled.List
+                                    Tab.RECORD -> Icons.Default.Star
                                     Tab.SETTINGS -> Icons.Default.Settings
                                 },
                                 contentDescription = t.title,
@@ -147,6 +149,7 @@ fun RadarApp(vm: RadarViewModel = viewModel()) {
                 ExploreScreen(state, onWatch = vm::addSymbol, modifier = modifier)
             }
             Tab.WATCHLIST -> WatchlistScreen(state, vm::addSymbol, vm::removeSymbol, modifier)
+            Tab.RECORD -> AiRecordScreen(state, onLoadChart = vm::loadChart, modifier = modifier)
             Tab.SETTINGS -> SettingsScreen(
                 state,
                 onSave = vm::saveT212,
