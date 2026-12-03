@@ -45,7 +45,7 @@ object Notifier {
     fun notifyEvents(context: Context, store: Store, items: List<RadarItem>, post: Boolean) {
         val nowNy = java.time.ZonedDateTime.now(java.time.ZoneId.of("America/New_York")).toLocalDateTime()
         val already = store.alertKeys
-        val due = EventAlerts.due(items, store.predictions, already, nowNy, bigMoves = store.bigMoves)
+        val due = EventAlerts.due(items, store.predictions, already, nowNy, bigMoves = store.bigMoves, themes = store.moveThemes)
         if (due.isEmpty()) return
         if (post) {
             if (isQuietHours() || !canNotify(context)) return

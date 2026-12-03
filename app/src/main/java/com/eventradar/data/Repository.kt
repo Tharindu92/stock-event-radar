@@ -120,27 +120,42 @@ class Repository(context: Context) {
         var moves = BigMoves.merge(store.bigMoves, found, today)
             .map { m -> prices[m.symbol]?.let { BigMoves.followThrough(m, it, spy) } ?: m }
 
-        // A reason for new moves: Claude reads that day's headlines.
+        // Reasons for new moves: one Claude call per day, so moves with one cause become a theme.
         val key = store.claudeKey
-        val unexplained = moves.filter { it.reason == null }.take(MAX_EXPLAIN_PER_RUN)
-        if (unexplained.isNotEmpty()) {
-            val predictor = if (key.isBlank()) null else ClaudePredictor(key)
-            val explained = unexplained.associate { m ->
-                m.key to try {
-                    if (predictor == null) m.copy(reason = "Reason not checked (no Anthropic key).")
-                    else {
-                        val headlines = withRetry { NewsApi.headlines(m.name, m.symbol, around = m.date) }
-                        val r = withRetry { predictor.explainMove(m.symbol, m.name, m.date, m.movePct, m.marketPct, headlines) }
-                        store.recordUsage(background = true, r.inputTokens, r.outputTokens)
-                        m.copy(reason = r.reason, category = r.category, headlines = r.keyHeadlines)
-                    }
-                } catch (ex: Exception) {
-                    warnings += "Reason for ${m.symbol}'s move failed: ${ex.message}"
-                    m
-                }
+        val byDay = moves.filter { it.reason == null }.groupBy { it.date }.entries
+            .sortedByDescending { it.key }.take(2) // at most 2 days per run
+        var themes = store.moveThemes
+        for ((day, dayMoves) in byDay) {
+            val batch = dayMoves.take(MAX_EXPLAIN_PER_RUN)
+            if (key.isBlank()) {
+                val done = batch.associate { it.key to it.copy(reason = "Reason not checked (no Anthropic key).") }
+                moves = moves.map { done[it.key] ?: it }
+                continue
             }
-            moves = moves.map { explained[it.key] ?: it }
+            try {
+                val withNews = batch.map { m -> m to withRetry { NewsApi.headlines(m.name, m.symbol, around = m.date) } }
+                val moved = batch.map { it.symbol }.toSet()
+                val others = watched.filter { it !in moved }.sorted().map { s ->
+                    s to prices[s]?.let { c -> MoveCalculator.changeOn(c, day) }
+                }
+                val r = withRetry { ClaudePredictor(key).explainDay(day, withNews, others, batch.first().marketPct) }
+                store.recordUsage(background = true, r.inputTokens, r.outputTokens)
+                val bySymbol = r.reasons.associateBy { it.symbol }
+                val done = batch.associate { m ->
+                    val x = bySymbol[m.symbol]
+                    m.key to if (x == null) m.copy(reason = "No reason found.", strength = ReasonStrength.WEAK)
+                    else m.copy(
+                        reason = x.reason, category = x.category, strength = x.strength,
+                        theme = x.theme?.takeIf { t -> r.themes.any { it.name == t } }, headlines = x.keyHeadlines,
+                    )
+                }
+                moves = moves.map { done[it.key] ?: it }
+                themes = BigMoves.mergeThemes(themes, r.themes, today)
+            } catch (ex: Exception) {
+                warnings += "Reasons for the moves on $day failed: ${ex.message}"
+            }
         }
+        store.moveThemes = themes
         store.bigMoves = moves
         android.util.Log.i("EventRadar", "Big moves: ${found.joinToString { "${it.symbol} " + "%+.1f".format(it.movePct) }}")
     }

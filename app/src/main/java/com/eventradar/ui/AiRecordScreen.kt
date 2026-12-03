@@ -143,11 +143,24 @@ private fun BigMoveCard(m: com.eventradar.data.BigMove) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            m.theme?.let {
+                Text(
+                    "🔥 $it", style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 4.dp),
+                )
+            }
             Text(
                 (m.reason ?: "Looking for the reason…") + (m.category?.let { " (${it.label})" } ?: ""),
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(top = 4.dp),
             )
+            m.strength?.let {
+                Text(
+                    "Explanation: ${it.label}", style = MaterialTheme.typography.labelSmall,
+                    color = if (it == com.eventradar.data.ReasonStrength.WEAK) DOWN_COLOR
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             m.headlines.forEach {
                 Text("• $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }

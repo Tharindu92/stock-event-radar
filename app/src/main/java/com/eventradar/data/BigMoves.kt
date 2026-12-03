@@ -20,6 +20,31 @@ enum class MoveCategory(val label: String) {
     }
 }
 
+/** How well the news found explains a move. */
+enum class ReasonStrength(val label: String) {
+    CLEAR("clear"),
+    LIKELY("likely"),
+    WEAK("weak: maybe not the real reason");
+
+    companion object {
+        fun parse(s: String?) = entries.firstOrNull { it.name == s } ?: WEAK
+    }
+}
+
+/**
+ * Several of your stocks moving on one cause the same day, e.g. "Cybersecurity rally". [peers] are
+ * your other stocks Claude thinks the same news concerns but that moved less, with their % that day.
+ */
+data class MoveTheme(
+    val date: LocalDate,
+    val name: String,
+    val summary: String,
+    val symbols: List<String>,
+    val peers: List<Pair<String, Double?>> = emptyList(),
+) {
+    val key get() = "$name|$date"
+}
+
 /**
  * A big one-day move (±[BigMoves.THRESHOLD_PCT]% or more) of a stock you own or watch that is not an
  * earnings reaction. [movePct] is the close (or the latest price, while trading) vs the previous
@@ -39,6 +64,9 @@ data class BigMove(
     val after1: Double? = null,
     val after5: Double? = null,
     val after20: Double? = null,
+    val strength: ReasonStrength? = null,
+    /** The theme (see [MoveTheme]) this move was part of, if any. */
+    val theme: String? = null,
 ) {
     val key get() = "$symbol|$date"
     val up get() = movePct > 0
@@ -84,6 +112,16 @@ object BigMoves {
             return own - mkt
         }
         return m.copy(after1 = after(1) ?: m.after1, after5 = after(5) ?: m.after5, after20 = after(20) ?: m.after20)
+    }
+
+    /** Adds new themes; one with the same day and name is replaced (it may have grown). Old ones drop off. */
+    fun mergeThemes(old: List<MoveTheme>, found: List<MoveTheme>, today: LocalDate): List<MoveTheme> {
+        val byKey = old.associateBy { it.key }.toMutableMap()
+        found.forEach { f ->
+            val o = byKey[f.key]
+            byKey[f.key] = if (o == null) f else f.copy(symbols = (o.symbols + f.symbols).distinct(), peers = (o.peers + f.peers).distinctBy { it.first })
+        }
+        return byKey.values.filter { !it.date.isBefore(today.minusDays(KEEP_DAYS)) }.sortedByDescending { it.date }
     }
 
     /** Adds new moves and updates known ones (latest price; the reason is kept). */

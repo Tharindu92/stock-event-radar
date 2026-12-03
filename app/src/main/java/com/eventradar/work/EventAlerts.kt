@@ -33,6 +33,7 @@ object EventAlerts {
         nowNy: LocalDateTime,
         zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
         bigMoves: List<com.eventradar.data.BigMove> = emptyList(),
+        themes: List<com.eventradar.data.MoveTheme> = emptyList(),
     ): List<Alert> {
         val alerts = mutableListOf<Alert>()
         val byKey = items.associateBy { "${it.event.symbol}|${it.event.date}" }
@@ -114,14 +115,33 @@ object EventAlerts {
                 text = "AI guessed ${dir(p.up)} · ${p.confidence}%.$early Track record: $right of ${scored.size} reports right.",
             )
         }
-        // 5. Big moves of your stocks that aren't earnings reactions, once the reason is known.
+        // 5. Several of your stocks moving on one cause: one notification for the theme.
+        val recent = { d: LocalDate -> !d.isBefore(nowNy.toLocalDate().minusDays(2)) }
+        val inTheme = mutableSetOf<String>()
+        for (t in themes) {
+            val members = bigMoves.filter { it.date == t.date && it.symbol in t.symbols && it.reason != null }
+            if (members.size < 2 || !recent(t.date)) continue
+            inTheme += members.map { it.key }
+            val peers = t.peers.joinToString { (s, pct) -> s + (pct?.let { " " + "%+.1f%%".format(it) } ?: "") }
+            alerts += Alert(
+                key = "theme|${t.name}|${t.date}",
+                title = "🔥 ${t.name}: " + members.sortedByDescending { kotlin.math.abs(it.movePct) }
+                    .joinToString { it.symbol + " " + "%+.1f%%".format(it.movePct) },
+                text = t.summary + (if (peers.isNotEmpty()) " Your related stocks that moved less: $peers." else "") +
+                    " " + com.eventradar.data.BigMoves.historyText(members.maxBy { kotlin.math.abs(it.movePct) }.movePct),
+            )
+        }
+
+        // 6. Big moves of your stocks that aren't earnings reactions, once the reason is known.
         for (m in bigMoves) {
-            if (m.reason == null || m.date.isBefore(nowNy.toLocalDate().minusDays(2))) continue
+            if (m.reason == null || !recent(m.date) || m.key in inTheme) continue
             val whenText = if (m.date == nowNy.toLocalDate()) "today" else "on ${m.date.format(day)}"
+            val weak = if (m.strength == com.eventradar.data.ReasonStrength.WEAK)
+                " Weak explanation: the news found may not be the real reason." else ""
             alerts += Alert(
                 key = "big|${m.symbol}|${m.date}",
                 title = (if (m.up) "⚡ " else "🔻 ") + m.symbol + " " + "%+.1f%%".format(m.movePct) + " $whenText",
-                text = m.reason + (m.category?.let { " (${it.label})" } ?: "") + " " +
+                text = m.reason + (m.category?.let { " (${it.label})" } ?: "") + weak + " " +
                     com.eventradar.data.BigMoves.historyText(m.movePct),
             )
         }

@@ -9,5 +9,6 @@ class RadarApp : Application() {
         super.onCreate()
         Notifier.createChannel(this)
         DailyCheckWorker.schedule(this)
+        com.eventradar.work.MoveWatchWorker.schedule(this)
     }
 }

@@ -11,11 +11,20 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
 
-/** Claude's reading of a big move: one line, a category and the headlines it relied on. */
+/** Claude's reading of one big move: one line, a category, how sure, a theme and the headlines used. */
 data class MoveReason(
+    val symbol: String,
     val reason: String,
     val category: MoveCategory,
+    val strength: ReasonStrength,
+    val theme: String?,
     val keyHeadlines: List<String>,
+)
+
+/** All big moves of one day, explained together so shared causes become themes. */
+data class DayExplanation(
+    val reasons: List<MoveReason>,
+    val themes: List<MoveTheme>,
     val inputTokens: Long,
     val outputTokens: Long,
 )
@@ -74,42 +83,87 @@ class ClaudePredictor(apiKey: String) {
         )
     }
 
-    /** Why did [symbol] move [movePct]% on [day]? Only from the [headlines] given. */
-    fun explainMove(
-        symbol: String,
-        name: String,
+    /**
+     * Why did these stocks move on [day]? One call for the day's [moves] (each with its headlines),
+     * so moves with one cause get one theme. [others] are your other stocks with their move that
+     * day, so Claude can name the ones the same news concerns but that didn't move (yet).
+     */
+    fun explainDay(
         day: java.time.LocalDate,
-        movePct: Double,
+        moves: List<Pair<BigMove, List<Headline>>>,
+        others: List<Pair<String, Double?>>,
         marketPct: Double?,
-        headlines: List<Headline>,
-    ): MoveReason {
-        val prompt = buildString {
-            appendLine("Stock: $symbol ($name)")
-            appendLine("Move on ${day.format(DAY)}: " + "%+.1f%%".format(movePct) + " vs the previous close.")
-            marketPct?.let { appendLine("The whole US market (S&P 500) that day: " + "%+.1f%%".format(it)) }
-            appendLine()
-            appendLine("Headlines from the day before until the day after the move (newest first):")
-            if (headlines.isEmpty()) appendLine("- none found")
-            headlines.forEach { h -> appendLine("- " + (h.published?.format(DAY_SHORT)?.let { "[$it] " } ?: "") + h.title) }
-        }
+    ): DayExplanation {
         val params = MessageCreateParams.builder()
             .model(MODEL)
-            .maxTokens(2000L)
+            .maxTokens(4000L)
             .system(EXPLAIN_PROMPT)
             .outputConfig(OutputConfig.builder().format(JsonOutputFormat.builder().schema(explainSchema()).build()).build())
-            .addUserMessage(prompt)
+            .addUserMessage(explainPrompt(day, moves, others, marketPct))
             .build()
         val response = client.messages().create(params)
         val text = response.content().asSequence().mapNotNull { it.text().orElse(null)?.text() }.joinToString("")
-        val json = JSONObject(text)
-        val keys = json.optJSONArray("key_headlines")
-        return MoveReason(
-            reason = json.getString("reason"),
-            category = MoveCategory.parse(json.optString("category")),
-            keyHeadlines = (0 until (keys?.length() ?: 0)).map { keys!!.getString(it) },
+        return DayParser.parseDay(text, day, others).copy(
             inputTokens = response.usage().inputTokens(),
             outputTokens = response.usage().outputTokens(),
         )
+    }
+
+    internal fun explainPrompt(
+        day: java.time.LocalDate,
+        moves: List<Pair<BigMove, List<Headline>>>,
+        others: List<Pair<String, Double?>>,
+        marketPct: Double?,
+    ): String = buildString {
+        appendLine("Day: ${day.format(DAY)}")
+        marketPct?.let { appendLine("The whole US market (S&P 500) that day: " + "%+.1f%%".format(it)) }
+        appendLine()
+        moves.forEach { (m, headlines) ->
+            appendLine("${m.symbol} (${m.name}): " + "%+.1f%%".format(m.movePct) + " vs the previous close")
+            appendLine("Headlines from the day before until the day after (newest first):")
+            if (headlines.isEmpty()) appendLine("- none found")
+            headlines.take(8).forEach { h -> appendLine("- " + (h.published?.format(DAY_SHORT)?.let { "[$it] " } ?: "") + h.title) }
+            appendLine()
+        }
+        if (others.isNotEmpty()) {
+            appendLine("The user's other stocks and their move that day (for peers):")
+            appendLine(others.joinToString("; ") { (s, pct) -> s + (pct?.let { " " + "%+.1f%%".format(it) } ?: "") })
+        }
+    }
+
+    object DayParser {
+        /** Reads Claude's JSON; kept separate so it can be unit-tested. */
+        fun parseDay(json: String, day: java.time.LocalDate, others: List<Pair<String, Double?>>): DayExplanation {
+            val root = JSONObject(json)
+            val moves = root.optJSONArray("moves") ?: org.json.JSONArray()
+            val reasons = (0 until moves.length()).map { i ->
+                val o = moves.getJSONObject(i)
+                val keys = o.optJSONArray("key_headlines")
+                MoveReason(
+                    symbol = o.getString("symbol"),
+                    reason = o.getString("reason"),
+                    category = MoveCategory.parse(o.optString("category")),
+                    strength = ReasonStrength.parse(o.optString("strength")),
+                    theme = o.optString("theme").ifBlank { null },
+                    keyHeadlines = (0 until (keys?.length() ?: 0)).map { keys!!.getString(it) },
+                )
+            }
+            val pct = others.toMap()
+            val themesJson = root.optJSONArray("themes") ?: org.json.JSONArray()
+            val themes = (0 until themesJson.length()).map { i ->
+                val o = themesJson.getJSONObject(i)
+                val sym = o.optJSONArray("symbols") ?: org.json.JSONArray()
+                val peers = o.optJSONArray("peers") ?: org.json.JSONArray()
+                MoveTheme(
+                    date = day,
+                    name = o.getString("name"),
+                    summary = o.optString("summary"),
+                    symbols = (0 until sym.length()).map { sym.getString(it) },
+                    peers = (0 until peers.length()).map { peers.getString(it) }.filter { it in pct }.map { it to pct[it] },
+                )
+            }.filter { it.symbols.size >= 2 }
+            return DayExplanation(reasons, themes, 0, 0)
+        }
     }
 
     private fun explainSchema(): JsonOutputFormat.Schema = JsonOutputFormat.Schema.builder()
@@ -118,16 +172,46 @@ class ClaudePredictor(apiKey: String) {
             "properties",
             JsonValue.from(
                 mapOf(
-                    "reason" to mapOf("type" to "string", "description" to "One short sentence, plain English"),
-                    "category" to mapOf("type" to "string", "enum" to MoveCategory.entries.map { it.name }),
-                    "key_headlines" to mapOf(
-                        "type" to "array", "items" to mapOf("type" to "string"),
-                        "description" to "Up to 2 headlines that explain the move, copied verbatim",
+                    "moves" to mapOf(
+                        "type" to "array",
+                        "items" to mapOf(
+                            "type" to "object",
+                            "properties" to mapOf(
+                                "symbol" to mapOf("type" to "string"),
+                                "reason" to mapOf("type" to "string", "description" to "One short sentence, plain English"),
+                                "category" to mapOf("type" to "string", "enum" to MoveCategory.entries.map { it.name }),
+                                "strength" to mapOf("type" to "string", "enum" to ReasonStrength.entries.map { it.name }),
+                                "theme" to mapOf("type" to "string", "description" to "The theme name if this move shares its cause with another move listed, else empty"),
+                                "key_headlines" to mapOf(
+                                    "type" to "array", "items" to mapOf("type" to "string"),
+                                    "description" to "Up to 2 headlines that explain the move, copied verbatim",
+                                ),
+                            ),
+                            "required" to listOf("symbol", "reason", "category", "strength", "theme", "key_headlines"),
+                            "additionalProperties" to false,
+                        ),
+                    ),
+                    "themes" to mapOf(
+                        "type" to "array",
+                        "items" to mapOf(
+                            "type" to "object",
+                            "properties" to mapOf(
+                                "name" to mapOf("type" to "string", "description" to "Short, e.g. 'Cybersecurity rally'"),
+                                "summary" to mapOf("type" to "string", "description" to "One sentence: the shared cause"),
+                                "symbols" to mapOf("type" to "array", "items" to mapOf("type" to "string")),
+                                "peers" to mapOf(
+                                    "type" to "array", "items" to mapOf("type" to "string"),
+                                    "description" to "From the user's other stocks: the ones this cause clearly concerns",
+                                ),
+                            ),
+                            "required" to listOf("name", "summary", "symbols", "peers"),
+                            "additionalProperties" to false,
+                        ),
                     ),
                 )
             )
         )
-        .putAdditionalProperty("required", JsonValue.from(listOf("reason", "category", "key_headlines")))
+        .putAdditionalProperty("required", JsonValue.from(listOf("moves", "themes")))
         .putAdditionalProperty("additionalProperties", JsonValue.from(false))
         .build()
 
@@ -304,11 +388,17 @@ class ClaudePredictor(apiKey: String) {
         private val MONTH = DateTimeFormatter.ofPattern("MMM yyyy", Locale.ENGLISH)
 
         private val EXPLAIN_PROMPT = """
-            You explain why a stock made a big one-day move, for a personal learning app. Use only the
-            headlines given; do not invent news. Name the concrete event (who, what) in one short sentence.
-            If several stocks in the same industry or the whole market moved for one reason (rates,
-            a sector report, a big tech selloff), use MARKET. If no headline explains the move, say so and
-            use NO_CLEAR_NEWS. RESULTS is for the company's own results or guidance.
+            You explain why stocks made big one-day moves, for a personal learning app. Use only the
+            headlines given; do not invent news. For each move name the concrete event (who, what) in one
+            short sentence.
+            - category: MARKET when the cause is industry- or market-wide (rates, a sector report, a policy);
+              NO_CLEAR_NEWS when no headline explains it; RESULTS for the company's own results or guidance.
+            - strength: CLEAR when a headline states the cause of this move; LIKELY when the news fits but
+              isn't stated as the cause; WEAK when the news found seems too small or unrelated for a move this
+              size (e.g. a small contract for a large company) or there is none. Be strict.
+            - themes: only when two or more of the moves listed share one cause. Use the same theme name on
+              those moves. peers: the user's other stocks that the same cause clearly concerns; choose only
+              from the list given, and leave it empty when unsure.
         """.trimIndent()
 
         private val SYSTEM_PROMPT = """

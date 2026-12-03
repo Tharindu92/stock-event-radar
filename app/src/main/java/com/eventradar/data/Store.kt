@@ -137,6 +137,8 @@ class Store(context: Context) {
                     category = o.optString("c").ifBlank { null }?.let { MoveCategory.parse(it) },
                     headlines = (0 until h.length()).map { h.getString(it) },
                     marketPct = d("mk"), after1 = d("a1"), after5 = d("a5"), after20 = d("a20"),
+                    strength = o.optString("st").ifBlank { null }?.let { ReasonStrength.parse(it) },
+                    theme = o.optString("th").ifBlank { null },
                 )
             }
         }.getOrDefault(emptyList())
@@ -146,6 +148,7 @@ class Store(context: Context) {
                 val o = JSONObject().put("s", m.symbol).put("n", m.name).put("d", m.date.toString())
                     .put("m", m.movePct).put("p", m.price).put("r", m.reason ?: "").put("c", m.category?.name ?: "")
                     .put("h", JSONArray(m.headlines))
+                    .put("st", m.strength?.name ?: "").put("th", m.theme ?: "")
                 m.marketPct?.let { o.put("mk", it) }
                 m.after1?.let { o.put("a1", it) }
                 m.after5?.let { o.put("a5", it) }
@@ -153,6 +156,37 @@ class Store(context: Context) {
                 arr.put(o)
             }
             prefs.edit().putString("big_moves_v2", arr.toString()).remove("big_moves").apply()
+        }
+
+    // --- Themes: several of your stocks moving on one cause ---
+    var moveThemes: List<MoveTheme>
+        get() = runCatching {
+            val arr = JSONArray(prefs.getString("move_themes", "[]"))
+            (0 until arr.length()).map {
+                val o = arr.getJSONObject(it)
+                val s = o.getJSONArray("s")
+                val p = o.getJSONArray("p")
+                MoveTheme(
+                    LocalDate.parse(o.getString("d")), o.getString("n"), o.getString("x"),
+                    (0 until s.length()).map { i -> s.getString(i) },
+                    (0 until p.length()).map { i ->
+                        val q = p.getJSONObject(i)
+                        q.getString("s") to (if (q.has("m")) q.getDouble("m") else null)
+                    },
+                )
+            }
+        }.getOrDefault(emptyList())
+        set(value) {
+            val arr = JSONArray()
+            value.forEach { t ->
+                val peers = JSONArray()
+                t.peers.forEach { (s, m) -> peers.put(JSONObject().put("s", s).apply { m?.let { put("m", it) } }) }
+                arr.put(
+                    JSONObject().put("d", t.date.toString()).put("n", t.name).put("x", t.summary)
+                        .put("s", JSONArray(t.symbols)).put("p", peers)
+                )
+            }
+            prefs.edit().putString("move_themes", arr.toString()).apply()
         }
 
     // --- Notification inbox (newest first) ---

@@ -86,6 +86,26 @@ class EventAlertsTest {
     }
 
     @Test
+    fun oneAlertForAThemeAndAWarningForWeakReasons() {
+        fun mv(s: String, pct: Double, theme: String?, strength: com.eventradar.data.ReasonStrength) =
+            com.eventradar.data.BigMove(s, s, d("2026-12-03"), pct, 100.0, reason = "r $s", theme = theme, strength = strength)
+        val moves = listOf(
+            mv("PANW", 13.8, "Cybersecurity rally", com.eventradar.data.ReasonStrength.CLEAR),
+            mv("FTNT", 12.1, "Cybersecurity rally", com.eventradar.data.ReasonStrength.LIKELY),
+            mv("BAH", 11.0, null, com.eventradar.data.ReasonStrength.WEAK),
+        )
+        val theme = com.eventradar.data.MoveTheme(
+            d("2026-12-03"), "Cybersecurity rally", "An NSA push for quantum-safe encryption.",
+            listOf("PANW", "FTNT"), listOf("CSCO" to 0.8),
+        )
+        val alerts = EventAlerts.due(emptyList(), emptyList(), emptySet(), t("2026-12-03T15:00"), bigMoves = moves, themes = listOf(theme))
+        assertEquals(listOf("theme|Cybersecurity rally|2026-12-03", "big|BAH|2026-12-03"), alerts.map { it.key })
+        assertEquals("🔥 Cybersecurity rally: PANW +13.8%, FTNT +12.1%", alerts[0].title)
+        assertTrue(alerts[0].text, alerts[0].text.contains("Your related stocks that moved less: CSCO +0.8%"))
+        assertTrue(alerts[1].text, alerts[1].text.contains("Weak explanation"))
+    }
+
+    @Test
     fun rallyAlertOnlyWhenBigAndBeforeTheReport() {
         val history = com.eventradar.data.MoveStats(
             8.0, 12.0, 2,
